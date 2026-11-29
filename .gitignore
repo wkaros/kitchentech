@@ -1,0 +1,17 @@
+# Базы данных SQLite
+*.db
+*.sqlite3
+
+# Виртуальное окружение Python
+.venv/
+venv/
+
+# Кэш Python
+__pycache__/
+*.py[cod]
+
+# Переменные окружения и секреты
+.env
+
+# Системные файлы macOS
+.DS_Store

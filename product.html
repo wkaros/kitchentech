@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Карточка товара - KitchenTech</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header>
+        <div class="logo">
+            <img src="images/logo2.jpg" alt="Логотип магазина KitchenTech">
+            <span>KitchenTech</span>
+        </div>
+        <nav aria-label="Основная навигация">
+            <a href="index.html">Главная</a>
+            <a href="catalog.html">Каталог</a>
+            <a href="cart.html">Корзина</a>
+            <a href="contacts.html">Контакты</a>
+            <a href="account.html" id="nav-account-link">Кабинет</a>
+        </nav>
+    </header>
+
+    <section class="currency-bar" aria-label="Выбор валюты и курс ЦБ РФ">
+        <div class="currency-bar-inner">
+            <div id="currency-status" class="currency-status" aria-live="polite">
+                <span class="spinner" aria-hidden="true"></span>
+                <span>Загрузка курсов ЦБ РФ...</span>
+            </div>
+            <div class="currency-controls">
+                <button type="button" class="currency-btn active" data-currency="RUB">₽ RUB</button>
+                <button type="button" class="currency-btn" data-currency="USD" disabled>$ USD</button>
+                <button type="button" class="currency-btn" data-currency="EUR" disabled>€ EUR</button>
+                <button type="button" class="currency-btn" data-currency="CNY" disabled>¥ CNY</button>
+                <button type="button" id="currency-retry-btn" class="btn currency-retry-btn is-hidden">Повторить</button>
+            </div>
+        </div>
+    </section>
+
+    <main>
+        <h1 id="product-title">Загрузка товара...</h1>
+        <p id="product-loading" class="empty-catalog-msg">Загрузка характеристик модели из базы данных...</p>
+        <section id="product-error" class="empty-catalog-msg is-hidden" aria-live="polite">
+            <p id="product-error-text">Товар не найден.</p>
+            <a href="catalog.html" class="btn mt-1">Вернуться в каталог</a>
+        </section>
+
+        <article id="product-article" class="product-layout is-hidden">
+            <div id="product-gallery" class="product-gallery" tabindex="0" aria-label="Галерея фотографий товара">
+                <div class="gallery-viewport">
+                    <img id="gallery-img" class="gallery-img" src="images/logo2.jpg" alt="Изображение товара">
+                    <button type="button" id="gallery-prev" class="gallery-arrow gallery-prev" aria-label="Предыдущее фото">&#10094;</button>
+                    <button type="button" id="gallery-next" class="gallery-arrow gallery-next" aria-label="Следующее фото">&#10095;</button>
+                </div>
+                <div class="gallery-meta">
+                    <div id="gallery-thumbs" class="gallery-thumbs"></div>
+                    <span id="gallery-counter" class="gallery-counter">1 / 1</span>
+                </div>
+            </div>
+
+            <div class="product-info">
+                <h2>Характеристики</h2>
+                <ul id="product-specs" class="specs"></ul>
+                <p id="product-description"></p>
+                <p id="product-price" class="price product-price-large"></p>
+                <div id="product-cart-slot"></div>
+            </div>
+        </article>
+    </main>
+
+    <footer class="footer-expanded">
+        <div class="footer-grid">
+            <div class="footer-col">
+                <h2>О KitchenTech</h2>
+                <p>Профессиональная встраиваемая техника для современных кухонь.</p>
+                <ul class="mt-1">
+                    <li><a href="contacts.html">Гарантия</a></li>
+                    <li><a href="contacts.html">Возврат</a></li>
+                    <li><a href="contacts.html">Контакты</a></li>
+                </ul>
+            </div>
+            <div class="footer-col">
+                <h2>Наши данные</h2>
+                <p><strong>Адрес:</strong> г. Санкт-Петербург, ул. 1-я Красноармейская, д. 1/21</p>
+                <p><strong>Телефон:</strong> +7 (999) 123-45-67</p>
+                <p><strong>Режим работы:</strong> Пн-Пт 10:00 - 20:00</p>
+            </div>
+        </div>
+        <div class="footer-bottom">
+            <p>© 2026 KitchenTech. Все права защищены.</p>
+        </div>
+    </footer>
+
+    <script src="script.js" defer></script>
+</body>
+</html>

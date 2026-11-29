@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Каталог - KitchenTech</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header>
+        <div class="logo">
+            <img src="images/logo2.jpg" alt="Логотип магазина KitchenTech">
+            <span>KitchenTech</span>
+        </div>
+        <nav aria-label="Основная навигация">
+            <a href="index.html">Главная</a>
+            <a href="catalog.html">Каталог</a>
+            <a href="cart.html">Корзина</a>
+            <a href="contacts.html">Контакты</a>
+            <a href="account.html" id="nav-account-link">Кабинет</a>
+        </nav>
+    </header>
+
+    <section class="currency-bar" aria-label="Выбор валюты и курс ЦБ РФ">
+        <div class="currency-bar-inner">
+            <div id="currency-status" class="currency-status" aria-live="polite">
+                <span class="spinner" aria-hidden="true"></span>
+                <span>Загрузка курсов ЦБ РФ...</span>
+            </div>
+            <div class="currency-controls">
+                <button type="button" class="currency-btn active" data-currency="RUB">₽ RUB</button>
+                <button type="button" class="currency-btn" data-currency="USD" disabled>$ USD</button>
+                <button type="button" class="currency-btn" data-currency="EUR" disabled>€ EUR</button>
+                <button type="button" class="currency-btn" data-currency="CNY" disabled>¥ CNY</button>
+                <button type="button" id="currency-retry-btn" class="btn currency-retry-btn is-hidden">Повторить</button>
+            </div>
+        </div>
+    </section>
+
+    <main>
+        <h1>Каталог кухонной техники</h1>
+        <div class="catalog-container">
+            <aside class="filters">
+                <h2>Фильтры</h2>
+                <form action="#" method="get" id="filter-form" novalidate>
+                    <fieldset>
+                        <legend>Тип техники</legend>
+                        <select name="category" id="category-select" aria-label="Тип техники">
+                            <option value="all">Все категории</option>
+                            <option value="oven">Духовые шкафы</option>
+                            <option value="hob">Варочные панели</option>
+                            <option value="hood">Вытяжки</option>
+                            <option value="dishwasher">Посудомоечные машины</option>
+                            <option value="microwave">СВЧ-печи</option>
+                            <option value="fridge">Холодильники</option>
+                        </select>
+                    </fieldset>
+                    
+                    <fieldset>
+                        <legend>Бренд</legend>
+                        <label><input type="checkbox" name="brand" value="bosch"> Bosch</label>
+                        <label><input type="checkbox" name="brand" value="electrolux"> Electrolux</label>
+                        <label><input type="checkbox" name="brand" value="siemens"> Siemens</label>
+                        <label><input type="checkbox" name="brand" value="samsung"> Samsung</label>
+                        <label><input type="checkbox" name="brand" value="gorenje"> Gorenje</label>
+                        <label><input type="checkbox" name="brand" value="elica"> Elica</label>
+                        <label><input type="checkbox" name="brand" value="lg"> LG</label>
+                        <label><input type="checkbox" name="brand" value="hansa"> Hansa</label>
+                        <label><input type="checkbox" name="brand" value="krona"> Krona</label>
+                        <label><input type="checkbox" name="brand" value="beko"> Beko</label>
+                        <label><input type="checkbox" name="brand" value="midea"> Midea</label>
+                        <label><input type="checkbox" name="brand" value="liebherr"> Liebherr</label>
+                    </fieldset>
+
+                    <fieldset>
+                        <legend>Макс. габариты ниши (см)</legend>
+                        <div class="form-field">
+                            <input type="number" id="filter-w" placeholder="Ширина до (см)" step="0.1" aria-label="Максимальная ширина ниши в сантиметрах">
+                            <span class="field-error" id="error-filter-w" aria-live="polite"></span>
+                        </div>
+                        <div class="form-field">
+                            <input type="number" id="filter-h" placeholder="Высота до (см)" step="0.1" aria-label="Максимальная высота ниши в сантиметрах">
+                            <span class="field-error" id="error-filter-h" aria-live="polite"></span>
+                        </div>
+                        <div class="form-field">
+                            <input type="number" id="filter-d" placeholder="Глубина до (см)" step="0.1" aria-label="Максимальная глубина ниши в сантиметрах">
+                            <span class="field-error" id="error-filter-d" aria-live="polite"></span>
+                        </div>
+                    </fieldset>
+                    
+                    <fieldset>
+                        <legend>Цена (₽)</legend>
+                        <div class="form-field">
+                            <input type="number" id="filter-price-min" placeholder="От" aria-label="Минимальная цена в рублях">
+                            <span class="field-error" id="error-filter-price-min" aria-live="polite"></span>
+                        </div>
+                        <div class="form-field">
+                            <input type="number" id="filter-price-max" placeholder="До" aria-label="Максимальная цена в рублях">
+                            <span class="field-error" id="error-filter-price-max" aria-live="polite"></span>
+                        </div>
+                    </fieldset>
+                    
+                    <div class="filter-actions">
+                        <button type="button" id="apply-filters-btn" class="btn">Применить</button>
+                        <button type="button" id="reset-filters-btn" class="btn">Сбросить</button>
+                    </div>
+                </form>
+            </aside>
+
+            <section aria-labelledby="catalog-list-title">
+                <h2 id="catalog-list-title" class="sr-only">Список моделей техники</h2>
+                <div class="catalog-toolbar">
+                    <p id="catalog-count" class="catalog-status" aria-live="polite">Загрузка каталога...</p>
+                    <label class="catalog-sort">
+                        <span>Сортировка:</span>
+                        <select id="sort-select" aria-label="Сортировка товаров">
+                            <option value="default">По умолчанию</option>
+                            <option value="price-asc">Сначала дешевле</option>
+                            <option value="price-desc">Сначала дороже</option>
+                            <option value="name-asc">По названию А–Я</option>
+                        </select>
+                    </label>
+                </div>
+                <div class="grid" id="catalog-grid">
+                    <p id="catalog-loading-msg" class="empty-catalog-msg">Загрузка моделей из базы данных...</p>
+                    <p id="empty-catalog-msg" class="empty-catalog-msg is-hidden">По заданным фильтрам техника не найдена. Попробуйте изменить габариты ниши или сбросить фильтры.</p>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <footer class="footer-expanded">
+        <div class="footer-grid">
+            <div class="footer-col">
+                <h2>О KitchenTech</h2>
+                <p>Профессиональная встраиваемая техника для современных кухонь.</p>
+                <ul class="mt-1">
+                    <li><a href="contacts.html">Гарантия</a></li>
+                    <li><a href="contacts.html">Возврат</a></li>
+                    <li><a href="contacts.html">Контакты</a></li>
+                </ul>
+            </div>
+            <div class="footer-col">
+                <h2>Наши данные</h2>
+                <p><strong>Адрес:</strong> г. Санкт-Петербург, ул. 1-я Красноармейская, д. 1/21</p>
+                <p><strong>Телефон:</strong> +7 (999) 123-45-67</p>
+                <p><strong>Режим работы:</strong> Пн-Пт 10:00 - 20:00</p>
+            </div>
+        </div>
+        <div class="footer-bottom">
+            <p>© 2026 KitchenTech. Все права защищены.</p>
+        </div>
+    </footer>
+
+    <script src="script.js" defer></script>
+</body>
+</html>
