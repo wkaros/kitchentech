@@ -57,9 +57,10 @@
                 </div>
                 <button type="submit" class="btn btn-buy">Войти</button>
                 <p id="login-status" class="form-status is-hidden" aria-live="polite"></p>
+                <p class="auth-switch">Нет аккаунта? <button type="button" id="show-register-btn" class="auth-switch-btn">Зарегистрируйтесь</button></p>
             </form>
 
-            <form id="register-form" class="auth-card" action="#" method="post" novalidate>
+            <form id="register-form" class="auth-card is-hidden" action="#" method="post" novalidate>
                 <h2>Регистрация</h2>
                 <div class="form-field">
                     <label for="reg-username">Логин</label>
@@ -83,19 +84,21 @@
                 </div>
                 <button type="submit" class="btn">Создать аккаунт</button>
                 <p id="register-status" class="form-status is-hidden" aria-live="polite"></p>
+                <p class="auth-switch">Уже есть аккаунт? <button type="button" id="show-login-btn" class="auth-switch-btn">Войти</button></p>
             </form>
         </section>
 
         <section id="profile-section" class="profile-layout is-hidden" aria-label="История заказов">
             <div class="orders-toolbar">
-                <a href="catalog.html" class="btn btn-buy">Перейти в каталог</a>
-                <button type="button" id="logout-btn" class="btn">Выйти</button>
+                <button type="button" id="logout-btn" class="btn account-action-btn">Выйти</button>
             </div>
 
             <section class="orders-section" aria-labelledby="orders-title">
                 <h2 id="orders-title">История заказов</h2>
-                <div id="orders-list" class="orders-list">
-                    <p class="empty-catalog-msg">Загрузка заказов...</p>
+                <div class="orders-scroll-area">
+                    <div id="orders-list" class="orders-list">
+                        <p class="empty-catalog-msg">Загрузка заказов...</p>
+                    </div>
                 </div>
             </section>
         </section>

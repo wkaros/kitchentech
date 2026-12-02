@@ -105,12 +105,15 @@ class OrderCreateRequest(BaseModel):
 
 
 class OrderUpdateRequest(BaseModel):
-    comment: str = Field(..., max_length=300)
+    status: str = Field(..., min_length=1, max_length=50)
 
-    @field_validator("comment")
+    @field_validator("status")
     @classmethod
-    def validate_comment(cls, value: str) -> str:
-        return value.strip()
+    def validate_status(cls, value: str) -> str:
+        cleaned = value.strip()
+        if cleaned != "Отменен":
+            raise ValueError('Допустимый статус для обновления заказа: "Отменен".')
+        return cleaned
 
 
 # =============================================================================
@@ -462,16 +465,16 @@ def get_my_orders(
 
 
 @app.patch("/api/orders/{order_id}")
-def update_order_comment(
+def update_order_status(
     order_id: int,
     order_data: OrderUpdateRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Обновляет комментарий к заказу текущего пользователя."""
+    """Обновляет статус заказа текущего пользователя на «Отменен»."""
     with get_connection() as conn:
         cursor = conn.execute(
-            "UPDATE orders SET comment = ? WHERE id = ? AND user_id = ?",
-            (order_data.comment, order_id, current_user["id"]),
+            "UPDATE orders SET status = ? WHERE id = ? AND user_id = ?",
+            (order_data.status, order_id, current_user["id"]),
         )
         if cursor.rowcount == 0:
             raise HTTPException(

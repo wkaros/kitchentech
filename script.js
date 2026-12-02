@@ -1019,15 +1019,36 @@ document.addEventListener('DOMContentLoaded', () => {
         const loadingEl = document.getElementById('account-loading');
         const loginForm = document.getElementById('login-form');
         const registerForm = document.getElementById('register-form');
+        const showRegisterBtn = document.getElementById('show-register-btn');
+        const showLoginBtn = document.getElementById('show-login-btn');
         const logoutBtn = document.getElementById('logout-btn');
         const ordersListEl = document.getElementById('orders-list');
 
         if (!authSection || !profileSection) return;
 
+        function showLoginForm() {
+            if (registerForm) registerForm.classList.add('is-hidden');
+            if (loginForm) loginForm.classList.remove('is-hidden');
+        }
+
+        function showRegisterForm() {
+            if (loginForm) loginForm.classList.add('is-hidden');
+            if (registerForm) registerForm.classList.remove('is-hidden');
+        }
+
+        if (showRegisterBtn) {
+            showRegisterBtn.addEventListener('click', showRegisterForm);
+        }
+
+        if (showLoginBtn) {
+            showLoginBtn.addEventListener('click', showLoginForm);
+        }
+
         function showGuestView() {
             if (loadingEl) loadingEl.classList.add('is-hidden');
             profileSection.classList.add('is-hidden');
             authSection.classList.remove('is-hidden');
+            showLoginForm();
         }
 
         function renderEmptyOrders() {
@@ -1085,8 +1106,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     leftInfo.appendChild(title);
                     leftInfo.appendChild(dateEl);
 
+                    let isCancelled = order.status === 'Отменен';
+
                     const badge = document.createElement('span');
                     badge.className = 'order-badge';
+                    if (isCancelled) {
+                        badge.classList.add('is-cancelled');
+                    }
                     badge.textContent = order.status;
 
                     header.appendChild(leftInfo);
@@ -1118,53 +1144,32 @@ document.addEventListener('DOMContentLoaded', () => {
                     total.textContent = `Итого: ${formatPrice(order.total_price)}`;
                     card.appendChild(total);
 
-                    const commentBlock = document.createElement('div');
-                    commentBlock.className = 'order-comment-block';
-
-                    const commentLabel = document.createElement('label');
-                    commentLabel.className = 'sr-only';
-                    commentLabel.htmlFor = `order-comment-${order.id}`;
-                    commentLabel.textContent = `Комментарий к заказу №${order.id}`;
-                    commentBlock.appendChild(commentLabel);
-
-                    const commentRow = document.createElement('div');
-                    commentRow.className = 'order-comment-row';
-
-                    const commentInput = document.createElement('input');
-                    commentInput.type = 'text';
-                    commentInput.id = `order-comment-${order.id}`;
-                    commentInput.className = 'order-comment-input';
-                    commentInput.maxLength = 300;
-                    commentInput.placeholder = 'Адрес доставки или комментарий...';
-                    commentInput.value = order.comment || '';
-
-                    const saveBtn = document.createElement('button');
-                    saveBtn.type = 'button';
-                    saveBtn.className = 'btn btn-buy order-save-btn';
-                    saveBtn.textContent = 'Сохранить';
-
-                    commentRow.appendChild(commentInput);
-                    commentRow.appendChild(saveBtn);
-                    commentBlock.appendChild(commentRow);
-
                     const actionStatus = document.createElement('p');
                     actionStatus.className = 'order-action-status is-hidden';
                     actionStatus.setAttribute('aria-live', 'polite');
-                    commentBlock.appendChild(actionStatus);
 
                     const footer = document.createElement('div');
                     footer.className = 'order-footer';
 
+                    const cancelBtn = document.createElement('button');
+                    cancelBtn.type = 'button';
+                    cancelBtn.className = 'btn btn-buy account-action-btn order-cancel-btn';
+                    cancelBtn.textContent = 'Отменить заказ';
+                    cancelBtn.disabled = isCancelled;
+
                     const deleteBtn = document.createElement('button');
                     deleteBtn.type = 'button';
-                    deleteBtn.className = 'btn btn-danger order-delete-btn';
+                    deleteBtn.className = 'btn btn-danger account-action-btn order-delete-btn';
                     deleteBtn.textContent = 'Удалить заказ';
+
+                    footer.appendChild(cancelBtn);
                     footer.appendChild(deleteBtn);
 
-                    saveBtn.addEventListener('click', async () => {
-                        saveBtn.disabled = true;
+                    cancelBtn.addEventListener('click', async () => {
+                        if (isCancelled) return;
+                        cancelBtn.disabled = true;
                         actionStatus.classList.remove('is-hidden', 'is-success', 'is-error');
-                        actionStatus.textContent = 'Сохранение...';
+                        actionStatus.textContent = 'Отмена заказа...';
 
                         try {
                             const patchResp = await fetch(`/api/orders/${order.id}`, {
@@ -1173,7 +1178,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                     'Content-Type': 'application/json',
                                     Authorization: `Bearer ${getAuthToken()}`
                                 },
-                                body: JSON.stringify({ comment: commentInput.value.trim() })
+                                body: JSON.stringify({ status: 'Отменен' })
                             });
 
                             if (patchResp.status === 401) {
@@ -1185,24 +1190,27 @@ document.addEventListener('DOMContentLoaded', () => {
                             const payload = await patchResp.json().catch(() => ({}));
                             if (!patchResp.ok) {
                                 actionStatus.classList.add('is-error');
-                                actionStatus.textContent = extractApiError(payload, 'Не удалось сохранить комментарий.');
+                                actionStatus.textContent = extractApiError(payload, 'Не удалось отменить заказ.');
+                                cancelBtn.disabled = false;
                                 return;
                             }
 
-                            commentInput.value = payload.comment || '';
+                            isCancelled = true;
+                            badge.textContent = payload.status || 'Отменен';
+                            badge.classList.add('is-cancelled');
+                            cancelBtn.disabled = true;
                             actionStatus.classList.add('is-success');
-                            actionStatus.textContent = 'Комментарий сохранен.';
+                            actionStatus.textContent = 'Заказ отменен.';
                         } catch (_err) {
                             actionStatus.classList.add('is-error');
                             actionStatus.textContent = 'Ошибка соединения с сервером.';
-                        } finally {
-                            saveBtn.disabled = false;
+                            cancelBtn.disabled = false;
                         }
                     });
 
                     deleteBtn.addEventListener('click', async () => {
                         deleteBtn.disabled = true;
-                        saveBtn.disabled = true;
+                        cancelBtn.disabled = true;
                         actionStatus.classList.remove('is-hidden', 'is-success', 'is-error');
                         actionStatus.textContent = 'Удаление заказа...';
 
@@ -1225,7 +1233,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                 actionStatus.classList.add('is-error');
                                 actionStatus.textContent = extractApiError(payload, 'Не удалось удалить заказ.');
                                 deleteBtn.disabled = false;
-                                saveBtn.disabled = false;
+                                cancelBtn.disabled = isCancelled;
                                 return;
                             }
 
@@ -1237,11 +1245,11 @@ document.addEventListener('DOMContentLoaded', () => {
                             actionStatus.classList.add('is-error');
                             actionStatus.textContent = 'Ошибка соединения с сервером.';
                             deleteBtn.disabled = false;
-                            saveBtn.disabled = false;
+                            cancelBtn.disabled = isCancelled;
                         }
                     });
 
-                    card.appendChild(commentBlock);
+                    card.appendChild(actionStatus);
                     card.appendChild(footer);
 
                     ordersListEl.appendChild(card);
