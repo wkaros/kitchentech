@@ -53,16 +53,38 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    let onAccountLogout = null;
+
     function updateNavAuthState() {
         const navLink = document.getElementById('nav-account-link');
+        const navProfileMenu = document.getElementById('nav-profile-menu');
         if (!navLink) return;
         const token = getAuthToken();
         const user = getStoredUser();
-        if (token && user && user.username) {
+        const isAuthenticated = Boolean(token && user && user.username);
+        if (isAuthenticated) {
             navLink.textContent = user.username;
         } else {
             navLink.textContent = 'Регистрация';
         }
+        if (navProfileMenu) {
+            navProfileMenu.classList.toggle('is-authenticated', isAuthenticated);
+        }
+    }
+
+    function initNavProfileMenu() {
+        const navLogoutBtn = document.getElementById('nav-logout-btn');
+        if (!navLogoutBtn) return;
+
+        navLogoutBtn.addEventListener('click', () => {
+            clearAuthSession();
+            if (document.activeElement instanceof HTMLElement) {
+                document.activeElement.blur();
+            }
+            if (typeof onAccountLogout === 'function') {
+                onAccountLogout();
+            }
+        });
     }
 
     function formatDateTime(isoString) {
@@ -1017,11 +1039,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const authSection = document.getElementById('auth-section');
         const profileSection = document.getElementById('profile-section');
         const loadingEl = document.getElementById('account-loading');
+        const accountPageTitle = document.getElementById('account-page-title');
         const loginForm = document.getElementById('login-form');
         const registerForm = document.getElementById('register-form');
         const showRegisterBtn = document.getElementById('show-register-btn');
         const showLoginBtn = document.getElementById('show-login-btn');
-        const logoutBtn = document.getElementById('logout-btn');
         const ordersListEl = document.getElementById('orders-list');
 
         if (!authSection || !profileSection) return;
@@ -1048,6 +1070,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (loadingEl) loadingEl.classList.add('is-hidden');
             profileSection.classList.add('is-hidden');
             authSection.classList.remove('is-hidden');
+            if (accountPageTitle) accountPageTitle.textContent = 'Вход и регистрация';
+            document.title = 'Вход и регистрация - KitchenTech';
             showLoginForm();
         }
 
@@ -1263,6 +1287,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (loadingEl) loadingEl.classList.add('is-hidden');
             authSection.classList.add('is-hidden');
             profileSection.classList.remove('is-hidden');
+            if (accountPageTitle) accountPageTitle.textContent = 'История заказов';
+            document.title = 'История заказов - KitchenTech';
 
             loadMyOrders();
         }
@@ -1447,13 +1473,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
 
-        // Выход из аккаунта
-        if (logoutBtn) {
-            logoutBtn.addEventListener('click', () => {
-                clearAuthSession();
-                showGuestView();
-            });
-        }
+        onAccountLogout = showGuestView;
 
         checkSession();
     }
@@ -1543,6 +1563,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Инициализация всех модулей
     updateNavAuthState();
+    initNavProfileMenu();
     initCartButtons();
     initCartPage();
     initPopularProducts();

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Мои заказы - KitchenTech</title>
+    <title>Вход и регистрация - KitchenTech</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -17,7 +17,13 @@
             <a href="catalog.html">Каталог</a>
             <a href="cart.html">Корзина</a>
             <a href="contacts.html">Контакты</a>
-            <a href="account.html" id="nav-account-link">Регистрация</a>
+            <div class="nav-profile-menu" id="nav-profile-menu">
+                <a href="account.html" id="nav-account-link">Регистрация</a>
+                <div class="nav-profile-dropdown" role="menu" aria-label="Меню аккаунта">
+                    <a href="account.html" class="nav-profile-item" role="menuitem">История заказов</a>
+                    <button type="button" id="nav-logout-btn" class="nav-profile-item nav-profile-logout" role="menuitem">Выйти</button>
+                </div>
+            </div>
         </nav>
     </header>
 
@@ -38,7 +44,7 @@
     </section>
 
     <main>
-        <h1>Мои заказы</h1>
+        <h1 id="account-page-title">Вход и регистрация</h1>
 
         <p id="account-loading" class="empty-catalog-msg">Проверка сессии...</p>
 
@@ -89,12 +95,7 @@
         </section>
 
         <section id="profile-section" class="profile-layout is-hidden" aria-label="История заказов">
-            <div class="orders-toolbar">
-                <button type="button" id="logout-btn" class="btn account-action-btn">Выйти</button>
-            </div>
-
-            <section class="orders-section" aria-labelledby="orders-title">
-                <h2 id="orders-title">История заказов</h2>
+            <section class="orders-section" aria-labelledby="account-page-title">
                 <div class="orders-scroll-area">
                     <div id="orders-list" class="orders-list">
                         <p class="empty-catalog-msg">Загрузка заказов...</p>

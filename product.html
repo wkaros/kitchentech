@@ -17,7 +17,13 @@
             <a href="catalog.html">Каталог</a>
             <a href="cart.html">Корзина</a>
             <a href="contacts.html">Контакты</a>
-            <a href="account.html" id="nav-account-link">Регистрация</a>
+            <div class="nav-profile-menu" id="nav-profile-menu">
+                <a href="account.html" id="nav-account-link">Регистрация</a>
+                <div class="nav-profile-dropdown" role="menu" aria-label="Меню аккаунта">
+                    <a href="account.html" class="nav-profile-item" role="menuitem">История заказов</a>
+                    <button type="button" id="nav-logout-btn" class="nav-profile-item nav-profile-logout" role="menuitem">Выйти</button>
+                </div>
+            </div>
         </nav>
     </header>
 
