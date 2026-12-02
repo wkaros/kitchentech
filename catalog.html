@@ -17,7 +17,7 @@
             <a href="catalog.html">Каталог</a>
             <a href="cart.html">Корзина</a>
             <a href="contacts.html">Контакты</a>
-            <a href="account.html" id="nav-account-link">Кабинет</a>
+            <a href="account.html" id="nav-account-link">Регистрация</a>
         </nav>
     </header>
 
@@ -43,6 +43,11 @@
             <aside class="filters">
                 <h2>Фильтры</h2>
                 <form action="#" method="get" id="filter-form" novalidate>
+                    <fieldset>
+                        <legend>Поиск</legend>
+                        <input type="search" id="filter-search" placeholder="Название, бренд, описание..." aria-label="Поиск по каталогу">
+                    </fieldset>
+
                     <fieldset>
                         <legend>Тип техники</legend>
                         <select name="category" id="category-select" aria-label="Тип техники">

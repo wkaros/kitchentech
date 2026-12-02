@@ -15,6 +15,7 @@
 
 body { /* тело документа */
     font-family: sans-serif; /* шрифт */
+    line-height: 1.5;
     background-color: var(--bg-page);
     color: var(--text-color);
     display: flex; /* позволяет управлять вложенными элементами */
@@ -169,8 +170,9 @@ h2 { /* заголовок 2 уровня */
 }
 
 /* Стили только для текстовых полей и списков */
-.filters input[type="text"], 
-.filters input[type="number"], 
+.filters input[type="text"],
+.filters input[type="search"],
+.filters input[type="number"],
 .filters select { 
     width: 100%;
     padding: 0.5rem;
@@ -215,11 +217,12 @@ h2 { /* заголовок 2 уровня */
 
 .specs { /* характеристики товара */
     list-style-type: none;
-    margin: 1rem 0;
+    margin: 1rem 0 1.25rem;
 }
 
 .specs li {
-    padding: 0.5rem 0;
+    padding: 0.6rem 0;
+    line-height: 1.5;
     border-bottom: 1px solid var(--border-color);
 }
 
@@ -283,6 +286,16 @@ th, td { /* ячейки таблицы*/
 .footer-col h3 {
     margin-bottom: 1rem;
     font-size: 1.1rem;
+}
+
+.footer-col p,
+.contact-layout .card p {
+    margin-bottom: 0.5rem;
+}
+
+.footer-col p:last-child,
+.contact-layout .card p:last-child {
+    margin-bottom: 0;
 }
 
 .footer-col ul {
@@ -971,6 +984,11 @@ th, td { /* ячейки таблицы*/
 .product-info {
     flex: 1;
     min-width: 0;
+}
+
+.product-info #product-description,
+.product-info #product-price {
+    margin-bottom: 1rem;
 }
 
 @media (max-width: 480px) {

@@ -59,9 +59,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const token = getAuthToken();
         const user = getStoredUser();
         if (token && user && user.username) {
-            navLink.textContent = `Кабинет (${user.username})`;
+            navLink.textContent = user.username;
         } else {
-            navLink.textContent = 'Кабинет';
+            navLink.textContent = 'Регистрация';
         }
     }
 
@@ -466,6 +466,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const cards = products.map(product => {
             const card = createProductCard(product, { showDimensions: true });
+            card.dataset.searchText = [
+                product.name,
+                product.brand,
+                product.short_type,
+                product.description
+            ]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase();
             if (emptyMsg) {
                 catalogGrid.insertBefore(card, emptyMsg);
             } else {
@@ -480,6 +489,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const applyBtn = document.getElementById('apply-filters-btn');
         const resetBtn = document.getElementById('reset-filters-btn');
         const sortSelect = document.getElementById('sort-select');
+        const searchInput = document.getElementById('filter-search');
         const wInput = document.getElementById('filter-w');
         const hInput = document.getElementById('filter-h');
         const dInput = document.getElementById('filter-d');
@@ -543,6 +553,7 @@ document.addEventListener('DOMContentLoaded', () => {
         function applyFilters() {
             if (!validateFilterInputs()) return;
 
+            const searchQuery = searchInput ? searchInput.value.trim().toLowerCase() : '';
             const selectedCategory = document.getElementById('category-select').value;
             const selectedBrands = Array.from(document.querySelectorAll('input[name="brand"]:checked')).map(cb => cb.value);
 
@@ -564,6 +575,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const cardD = parseFloat(card.getAttribute('data-d'));
                 const cardPrice = parseFloat(card.getAttribute('data-price'));
 
+                if (searchQuery && !(card.dataset.searchText || '').includes(searchQuery)) match = false;
                 if (selectedCategory !== 'all' && cardCategory !== selectedCategory) match = false;
                 if (selectedBrands.length > 0 && !selectedBrands.includes(cardBrand)) match = false;
 
@@ -619,6 +631,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 sortCatalogCards();
                 applyFilters();
             });
+        }
+
+        if (searchInput) {
+            searchInput.addEventListener('input', applyFilters);
         }
 
         if (applyBtn) {
