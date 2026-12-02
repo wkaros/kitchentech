@@ -104,6 +104,15 @@ class OrderCreateRequest(BaseModel):
     items: list[OrderItemCreate] = Field(..., min_length=1)
 
 
+class OrderUpdateRequest(BaseModel):
+    comment: str = Field(..., max_length=300)
+
+    @field_validator("comment")
+    @classmethod
+    def validate_comment(cls, value: str) -> str:
+        return value.strip()
+
+
 # =============================================================================
 # Вспомогательные функции безопасности (bcrypt + JWT + Depends)
 # =============================================================================
@@ -387,7 +396,7 @@ def create_order(
         conn.commit()
 
         order_row = conn.execute(
-            "SELECT id, user_id, total_price, status, created_at FROM orders WHERE id = ?",
+            "SELECT id, user_id, total_price, status, comment, created_at FROM orders WHERE id = ?",
             (order_id,),
         ).fetchone()
 
@@ -396,6 +405,7 @@ def create_order(
         "user_id": order_row["user_id"],
         "total_price": order_row["total_price"],
         "status": order_row["status"],
+        "comment": order_row["comment"],
         "created_at": order_row["created_at"],
         "items": resolved_items,
     }
@@ -409,7 +419,7 @@ def get_my_orders(
     with get_connection() as conn:
         order_rows = conn.execute(
             """
-            SELECT id, total_price, status, created_at
+            SELECT id, total_price, status, comment, created_at
             FROM orders
             WHERE user_id = ?
             ORDER BY created_at DESC, id DESC
@@ -434,6 +444,7 @@ def get_my_orders(
                     "id": order["id"],
                     "total_price": order["total_price"],
                     "status": order["status"],
+                    "comment": order["comment"],
                     "created_at": order["created_at"],
                     "items": [
                         {
@@ -448,6 +459,85 @@ def get_my_orders(
             )
 
     return orders
+
+
+@app.patch("/api/orders/{order_id}")
+def update_order_comment(
+    order_id: int,
+    order_data: OrderUpdateRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Обновляет комментарий к заказу текущего пользователя."""
+    with get_connection() as conn:
+        cursor = conn.execute(
+            "UPDATE orders SET comment = ? WHERE id = ? AND user_id = ?",
+            (order_data.comment, order_id, current_user["id"]),
+        )
+        if cursor.rowcount == 0:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Заказ не найден.",
+            )
+        conn.commit()
+
+        order_row = conn.execute(
+            "SELECT id, user_id, total_price, status, comment, created_at FROM orders WHERE id = ?",
+            (order_id,),
+        ).fetchone()
+        item_rows = conn.execute(
+            """
+            SELECT product_id, product_name, price, quantity
+            FROM order_items
+            WHERE order_id = ?
+            ORDER BY id ASC
+            """,
+            (order_id,),
+        ).fetchall()
+
+    return {
+        "id": order_row["id"],
+        "user_id": order_row["user_id"],
+        "total_price": order_row["total_price"],
+        "status": order_row["status"],
+        "comment": order_row["comment"],
+        "created_at": order_row["created_at"],
+        "items": [
+            {
+                "product_id": it["product_id"],
+                "product_name": it["product_name"],
+                "price": it["price"],
+                "quantity": it["quantity"],
+            }
+            for it in item_rows
+        ],
+    }
+
+
+@app.delete("/api/orders/{order_id}")
+def delete_order(
+    order_id: int,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, str]:
+    """Удаляет заказ и его позиции, если заказ принадлежит текущему пользователю."""
+    with get_connection() as conn:
+        existing = conn.execute(
+            "SELECT id FROM orders WHERE id = ? AND user_id = ?",
+            (order_id, current_user["id"]),
+        ).fetchone()
+        if existing is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Заказ не найден.",
+            )
+
+        conn.execute("DELETE FROM order_items WHERE order_id = ?", (order_id,))
+        conn.execute(
+            "DELETE FROM orders WHERE id = ? AND user_id = ?",
+            (order_id, current_user["id"]),
+        )
+        conn.commit()
+
+    return {"detail": "Заказ удален"}
 
 
 # =============================================================================

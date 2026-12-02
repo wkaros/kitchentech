@@ -1030,6 +1030,15 @@ document.addEventListener('DOMContentLoaded', () => {
             authSection.classList.remove('is-hidden');
         }
 
+        function renderEmptyOrders() {
+            if (!ordersListEl) return;
+            ordersListEl.innerHTML = '';
+            const empty = document.createElement('p');
+            empty.className = 'empty-catalog-msg';
+            empty.innerHTML = 'У вас пока нет оформленных заказов. <a href="catalog.html" class="status-link">Перейти в каталог</a>';
+            ordersListEl.appendChild(empty);
+        }
+
         async function loadMyOrders() {
             if (!ordersListEl) return;
             ordersListEl.innerHTML = '<p class="empty-catalog-msg">Загрузка истории заказов...</p>';
@@ -1055,10 +1064,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 ordersListEl.innerHTML = '';
 
                 if (!Array.isArray(orders) || orders.length === 0) {
-                    const empty = document.createElement('p');
-                    empty.className = 'empty-catalog-msg';
-                    empty.innerHTML = 'У вас пока нет оформленных заказов. <a href="catalog.html" class="status-link">Перейти в каталог</a>';
-                    ordersListEl.appendChild(empty);
+                    renderEmptyOrders();
                     return;
                 }
 
@@ -1112,6 +1118,132 @@ document.addEventListener('DOMContentLoaded', () => {
                     total.textContent = `Итого: ${formatPrice(order.total_price)}`;
                     card.appendChild(total);
 
+                    const commentBlock = document.createElement('div');
+                    commentBlock.className = 'order-comment-block';
+
+                    const commentLabel = document.createElement('label');
+                    commentLabel.className = 'sr-only';
+                    commentLabel.htmlFor = `order-comment-${order.id}`;
+                    commentLabel.textContent = `Комментарий к заказу №${order.id}`;
+                    commentBlock.appendChild(commentLabel);
+
+                    const commentRow = document.createElement('div');
+                    commentRow.className = 'order-comment-row';
+
+                    const commentInput = document.createElement('input');
+                    commentInput.type = 'text';
+                    commentInput.id = `order-comment-${order.id}`;
+                    commentInput.className = 'order-comment-input';
+                    commentInput.maxLength = 300;
+                    commentInput.placeholder = 'Адрес доставки или комментарий...';
+                    commentInput.value = order.comment || '';
+
+                    const saveBtn = document.createElement('button');
+                    saveBtn.type = 'button';
+                    saveBtn.className = 'btn btn-buy order-save-btn';
+                    saveBtn.textContent = 'Сохранить';
+
+                    commentRow.appendChild(commentInput);
+                    commentRow.appendChild(saveBtn);
+                    commentBlock.appendChild(commentRow);
+
+                    const actionStatus = document.createElement('p');
+                    actionStatus.className = 'order-action-status is-hidden';
+                    actionStatus.setAttribute('aria-live', 'polite');
+                    commentBlock.appendChild(actionStatus);
+
+                    const footer = document.createElement('div');
+                    footer.className = 'order-footer';
+
+                    const deleteBtn = document.createElement('button');
+                    deleteBtn.type = 'button';
+                    deleteBtn.className = 'btn btn-danger order-delete-btn';
+                    deleteBtn.textContent = 'Удалить заказ';
+                    footer.appendChild(deleteBtn);
+
+                    saveBtn.addEventListener('click', async () => {
+                        saveBtn.disabled = true;
+                        actionStatus.classList.remove('is-hidden', 'is-success', 'is-error');
+                        actionStatus.textContent = 'Сохранение...';
+
+                        try {
+                            const patchResp = await fetch(`/api/orders/${order.id}`, {
+                                method: 'PATCH',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    Authorization: `Bearer ${getAuthToken()}`
+                                },
+                                body: JSON.stringify({ comment: commentInput.value.trim() })
+                            });
+
+                            if (patchResp.status === 401) {
+                                clearAuthSession();
+                                showGuestView();
+                                return;
+                            }
+
+                            const payload = await patchResp.json().catch(() => ({}));
+                            if (!patchResp.ok) {
+                                actionStatus.classList.add('is-error');
+                                actionStatus.textContent = extractApiError(payload, 'Не удалось сохранить комментарий.');
+                                return;
+                            }
+
+                            commentInput.value = payload.comment || '';
+                            actionStatus.classList.add('is-success');
+                            actionStatus.textContent = 'Комментарий сохранен.';
+                        } catch (_err) {
+                            actionStatus.classList.add('is-error');
+                            actionStatus.textContent = 'Ошибка соединения с сервером.';
+                        } finally {
+                            saveBtn.disabled = false;
+                        }
+                    });
+
+                    deleteBtn.addEventListener('click', async () => {
+                        deleteBtn.disabled = true;
+                        saveBtn.disabled = true;
+                        actionStatus.classList.remove('is-hidden', 'is-success', 'is-error');
+                        actionStatus.textContent = 'Удаление заказа...';
+
+                        try {
+                            const delResp = await fetch(`/api/orders/${order.id}`, {
+                                method: 'DELETE',
+                                headers: {
+                                    Authorization: `Bearer ${getAuthToken()}`
+                                }
+                            });
+
+                            if (delResp.status === 401) {
+                                clearAuthSession();
+                                showGuestView();
+                                return;
+                            }
+
+                            if (!delResp.ok) {
+                                const payload = await delResp.json().catch(() => ({}));
+                                actionStatus.classList.add('is-error');
+                                actionStatus.textContent = extractApiError(payload, 'Не удалось удалить заказ.');
+                                deleteBtn.disabled = false;
+                                saveBtn.disabled = false;
+                                return;
+                            }
+
+                            card.remove();
+                            if (ordersListEl.querySelectorAll('.order-card').length === 0) {
+                                renderEmptyOrders();
+                            }
+                        } catch (_err) {
+                            actionStatus.classList.add('is-error');
+                            actionStatus.textContent = 'Ошибка соединения с сервером.';
+                            deleteBtn.disabled = false;
+                            saveBtn.disabled = false;
+                        }
+                    });
+
+                    card.appendChild(commentBlock);
+                    card.appendChild(footer);
+
                     ordersListEl.appendChild(card);
                 });
             } catch (_error) {
@@ -1119,18 +1251,10 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
 
-        function showProfileView(user) {
+        function showProfileView(_user) {
             if (loadingEl) loadingEl.classList.add('is-hidden');
             authSection.classList.add('is-hidden');
             profileSection.classList.remove('is-hidden');
-
-            const usernameEl = document.getElementById('profile-username');
-            const emailEl = document.getElementById('profile-email');
-            const createdEl = document.getElementById('profile-created');
-
-            if (usernameEl) usernameEl.textContent = user.username;
-            if (emailEl) emailEl.textContent = user.email;
-            if (createdEl) createdEl.textContent = formatDateTime(user.created_at);
 
             loadMyOrders();
         }

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Личный кабинет - KitchenTech</title>
+    <title>Мои заказы - KitchenTech</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -38,7 +38,7 @@
     </section>
 
     <main>
-        <h1>Личный кабинет</h1>
+        <h1>Мои заказы</h1>
 
         <p id="account-loading" class="empty-catalog-msg">Проверка сессии...</p>
 
@@ -86,19 +86,11 @@
             </form>
         </section>
 
-        <section id="profile-section" class="profile-layout is-hidden" aria-label="Профиль и история заказов">
-            <article class="card profile-card">
-                <h2>Данные пользователя</h2>
-                <ul class="specs">
-                    <li><strong>Логин:</strong> <span id="profile-username"></span></li>
-                    <li><strong>Email:</strong> <span id="profile-email"></span></li>
-                    <li><strong>Дата регистрации:</strong> <span id="profile-created"></span></li>
-                </ul>
-                <div class="profile-actions">
-                    <a href="catalog.html" class="btn btn-buy">Перейти в каталог</a>
-                    <button type="button" id="logout-btn" class="btn">Выйти</button>
-                </div>
-            </article>
+        <section id="profile-section" class="profile-layout is-hidden" aria-label="История заказов">
+            <div class="orders-toolbar">
+                <a href="catalog.html" class="btn btn-buy">Перейти в каталог</a>
+                <button type="button" id="logout-btn" class="btn">Выйти</button>
+            </div>
 
             <section class="orders-section" aria-labelledby="orders-title">
                 <h2 id="orders-title">История заказов</h2>

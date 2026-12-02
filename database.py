@@ -377,11 +377,21 @@ def init_db() -> None:
                 user_id INTEGER NOT NULL,
                 total_price INTEGER NOT NULL CHECK (total_price >= 0),
                 status TEXT NOT NULL DEFAULT 'Оформлен',
+                comment TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL DEFAULT (datetime('now')),
                 FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
             );
             """
         )
+
+        order_columns = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(orders)").fetchall()
+        }
+        if "comment" not in order_columns:
+            conn.execute(
+                "ALTER TABLE orders ADD COLUMN comment TEXT NOT NULL DEFAULT ''"
+            )
 
         conn.execute(
             """
