@@ -94,13 +94,41 @@
             </form>
         </section>
 
-        <section id="profile-section" class="profile-layout is-hidden" aria-label="История заказов">
-            <section class="orders-section" aria-labelledby="account-page-title">
+        <section id="profile-section" class="profile-layout is-hidden" aria-label="Личный кабинет">
+            <section class="orders-section" aria-labelledby="orders-section-title">
+                <h2 id="orders-section-title">История заказов</h2>
                 <div class="orders-scroll-area">
                     <div id="orders-list" class="orders-list">
                         <p class="empty-catalog-msg">Загрузка заказов...</p>
                     </div>
                 </div>
+                <div id="orders-pagination" class="pagination-bar is-hidden">
+                    <button type="button" id="orders-load-more-btn" class="btn">Показать ещё</button>
+                </div>
+            </section>
+
+            <section class="account-security-section" aria-labelledby="security-section-title">
+                <form id="change-password-form" class="auth-card" action="#" method="post" novalidate>
+                    <h2 id="security-section-title">Смена пароля</h2>
+                    <p class="security-hint">После смены пароля все ранее выданные сессии на других устройствах будут завершены.</p>
+                    <div class="form-field">
+                        <label for="current-password">Текущий пароль</label>
+                        <input type="password" id="current-password" name="current_password" placeholder="Введите текущий пароль" autocomplete="current-password" required>
+                        <span class="field-error" id="error-current-password" aria-live="polite"></span>
+                    </div>
+                    <div class="form-field">
+                        <label for="new-password">Новый пароль</label>
+                        <input type="password" id="new-password" name="new_password" placeholder="Минимум 6 символов" autocomplete="new-password" required>
+                        <span class="field-error" id="error-new-password" aria-live="polite"></span>
+                    </div>
+                    <div class="form-field">
+                        <label for="new-password-confirm">Повторите новый пароль</label>
+                        <input type="password" id="new-password-confirm" name="new_password_confirm" placeholder="Повторите новый пароль" autocomplete="new-password" required>
+                        <span class="field-error" id="error-new-password-confirm" aria-live="polite"></span>
+                    </div>
+                    <button type="submit" class="btn btn-buy">Изменить пароль</button>
+                    <p id="change-password-status" class="form-status is-hidden" aria-live="polite"></p>
+                </form>
             </section>
         </section>
     </main>

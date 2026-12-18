@@ -1,5 +1,5 @@
 """
-Серверная часть интернет-магазина встраиваемой кухонной техники KitchenTech (ПР 3–4).
+Серверная часть интернет-магазина встраиваемой кухонной техники KitchenTech.
 Стек: Python, FastAPI, SQLite, bcrypt, PyJWT, python-dotenv.
 """
 
@@ -10,11 +10,12 @@ import os
 import re
 from pathlib import Path
 from typing import Any
+import uuid
 
 import bcrypt
 import jwt
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Response, status
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
@@ -38,8 +39,10 @@ ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_HOURS = int(os.getenv("ACCESS_TOKEN_EXPIRE_HOURS") or "24")
 HOST = os.getenv("HOST") or "0.0.0.0"
 PORT = int(os.getenv("PORT") or "8000")
+MAX_ITEM_QUANTITY = 99
 
 EMAIL_REGEX = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+PHONE_ALLOWED_REGEX = re.compile(r"^[\d\s+\-()]+$")
 security = HTTPBearer(auto_error=False)
 
 
@@ -52,7 +55,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title="KitchenTech API",
     description="API и веб-сервер магазина встраиваемой кухонной техники KitchenTech",
-    version="3.0.0",
+    version="3.1.0",
     lifespan=lifespan,
 )
 
@@ -95,13 +98,43 @@ class LoginRequest(BaseModel):
         return cleaned
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=72)
+    new_password: str = Field(..., min_length=6, max_length=72)
+
+
 class OrderItemCreate(BaseModel):
     product_id: int = Field(..., gt=0)
-    quantity: int = Field(..., gt=0, le=99)
+    quantity: int = Field(..., gt=0, le=MAX_ITEM_QUANTITY)
 
 
 class OrderCreateRequest(BaseModel):
     items: list[OrderItemCreate] = Field(..., min_length=1)
+    delivery_address: str = Field(..., min_length=5, max_length=300)
+    phone: str = Field(..., min_length=5, max_length=30)
+    comment: str = Field(default="", max_length=500)
+
+    @field_validator("delivery_address")
+    @classmethod
+    def validate_delivery_address(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 5:
+            raise ValueError("Укажите адрес доставки (минимум 5 символов).")
+        return cleaned
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, value: str) -> str:
+        cleaned = value.strip()
+        digits = re.sub(r"\D", "", cleaned)
+        if not PHONE_ALLOWED_REGEX.match(cleaned) or len(digits) < 7 or len(digits) > 15:
+            raise ValueError("Укажите корректный номер телефона (от 7 до 15 цифр).")
+        return cleaned
+
+    @field_validator("comment")
+    @classmethod
+    def validate_comment(cls, value: str) -> str:
+        return value.strip()
 
 
 class OrderUpdateRequest(BaseModel):
@@ -113,6 +146,38 @@ class OrderUpdateRequest(BaseModel):
         cleaned = value.strip()
         if cleaned != "Отменен":
             raise ValueError('Допустимый статус для обновления заказа: "Отменен".')
+        return cleaned
+
+
+class ContactCreateRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=100)
+    email: str = Field(..., min_length=5, max_length=120)
+    message: str = Field(..., min_length=10, max_length=2000)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Имя должно содержать минимум 2 символа.")
+        if cleaned.isdigit():
+            raise ValueError("Имя не может состоять только из цифр.")
+        return cleaned
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if not EMAIL_REGEX.match(cleaned):
+            raise ValueError("Некорректный формат email.")
+        return cleaned
+
+    @field_validator("message")
+    @classmethod
+    def validate_message(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 10:
+            raise ValueError("Текст сообщения должен содержать минимум 10 символов.")
         return cleaned
 
 
@@ -136,23 +201,29 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
         return False
 
 
-def create_access_token(user_id: int, username: str) -> str:
-    """Формирует подписанный JWT-токен для пользователя."""
+def create_access_token(
+    user_id: int,
+    username: str,
+    token_version: int = 1,
+) -> str:
+    """Формирует подписанный JWT-токен с jti и версией токена пользователя."""
     expire = datetime.now(timezone.utc) + timedelta(hours=ACCESS_TOKEN_EXPIRE_HOURS)
     payload = {
         "sub": str(user_id),
         "username": username,
+        "ver": token_version,
+        "jti": str(uuid.uuid4()),
         "exp": expire,
     }
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
-def get_current_user(
+def get_current_auth(
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
 ) -> dict[str, Any]:
     """
-    Зависимость FastAPI для серверной проверки JWT на защищенных маршрутах.
-    Если токен отсутствует, истек или невалиден — возвращает 401 Unauthorized.
+    Проверяет JWT, отсутствие отзыва (revoked_tokens) и совпадение token_version.
+    Возвращает пользователя и метаданные токена (jti, exp_iso).
     """
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(
@@ -171,20 +242,42 @@ def get_current_user(
                 detail="Некорректный токен авторизации.",
             )
         user_id = int(user_id_raw)
+        token_ver = int(payload.get("ver", 1))
+        token_jti = payload.get("jti")
+        exp_ts = payload.get("exp")
+        if exp_ts is not None:
+            exp_iso = datetime.fromtimestamp(float(exp_ts), tz=timezone.utc).strftime(
+                "%Y-%m-%d %H:%M:%S"
+            )
+        else:
+            exp_iso = (
+                datetime.now(timezone.utc) + timedelta(hours=ACCESS_TOKEN_EXPIRE_HOURS)
+            ).strftime("%Y-%m-%d %H:%M:%S")
     except jwt.ExpiredSignatureError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Срок действия сессии истек. Войдите снова.",
         ) from exc
-    except (jwt.InvalidTokenError, ValueError) as exc:
+    except (jwt.InvalidTokenError, ValueError, TypeError) as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Недействительный токен авторизации.",
         ) from exc
 
     with get_connection() as conn:
+        if token_jti:
+            revoked = conn.execute(
+                "SELECT jti FROM revoked_tokens WHERE jti = ?",
+                (str(token_jti),),
+            ).fetchone()
+            if revoked is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Токен был отозван. Войдите снова.",
+                )
+
         row = conn.execute(
-            "SELECT id, username, email, created_at FROM users WHERE id = ?",
+            "SELECT id, username, email, token_version, created_at FROM users WHERE id = ?",
             (user_id,),
         ).fetchone()
 
@@ -194,36 +287,68 @@ def get_current_user(
             detail="Пользователь не найден.",
         )
 
+    if token_ver != row["token_version"]:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Сессия недействительна. Войдите снова.",
+        )
+
     return {
-        "id": row["id"],
-        "username": row["username"],
-        "email": row["email"],
-        "created_at": row["created_at"],
+        "user": {
+            "id": row["id"],
+            "username": row["username"],
+            "email": row["email"],
+            "created_at": row["created_at"],
+        },
+        "jti": str(token_jti) if token_jti else None,
+        "exp_iso": exp_iso,
+        "token_version": row["token_version"],
     }
+
+
+def get_current_user(
+    auth_info: dict[str, Any] = Depends(get_current_auth),
+) -> dict[str, Any]:
+    """Зависимость FastAPI, возвращающая данные текущего авторизованного пользователя."""
+    return auth_info["user"]
 
 
 # =============================================================================
 # Эндпоинты каталога товаров
 # =============================================================================
 @app.get("/api/products")
-def list_products(popular: bool | None = Query(default=None)) -> list[dict[str, Any]]:
-    """Возвращает список товаров из БД (все или только популярные)."""
+def list_products(
+    response: Response,
+    popular: bool | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> list[dict[str, Any]]:
+    """Возвращает список товаров из БД (с поддержкой popular, limit, offset)."""
     with get_connection() as conn:
+        where_clause = ""
+        params: list[Any] = []
         if popular is True:
-            rows = conn.execute(
-                "SELECT * FROM products WHERE is_popular = ? ORDER BY id ASC",
-                (1,),
-            ).fetchall()
+            where_clause = "WHERE is_popular = ?"
+            params.append(1)
         elif popular is False:
-            rows = conn.execute(
-                "SELECT * FROM products WHERE is_popular = ? ORDER BY id ASC",
-                (0,),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT * FROM products ORDER BY id ASC"
-            ).fetchall()
+            where_clause = "WHERE is_popular = ?"
+            params.append(0)
 
+        total_row = conn.execute(
+            f"SELECT COUNT(*) AS cnt FROM products {where_clause}",
+            params,
+        ).fetchone()
+        total_count = total_row["cnt"] if total_row else 0
+
+        query_sql = f"SELECT * FROM products {where_clause} ORDER BY id ASC"
+        query_params = list(params)
+        if limit is not None:
+            query_sql += " LIMIT ? OFFSET ?"
+            query_params.extend([limit, offset])
+
+        rows = conn.execute(query_sql, query_params).fetchall()
+
+    response.headers["X-Total-Count"] = str(total_count)
     return [format_product_row(row) for row in rows]
 
 
@@ -282,7 +407,7 @@ def register_user(data: RegisterRequest) -> dict[str, Any]:
         new_user_id = cursor.lastrowid
 
         user_row = conn.execute(
-            "SELECT id, username, email, created_at FROM users WHERE id = ?",
+            "SELECT id, username, email, token_version, created_at FROM users WHERE id = ?",
             (new_user_id,),
         ).fetchone()
 
@@ -292,7 +417,11 @@ def register_user(data: RegisterRequest) -> dict[str, Any]:
         "email": user_row["email"],
         "created_at": user_row["created_at"],
     }
-    token = create_access_token(user_dict["id"], user_dict["username"])
+    token = create_access_token(
+        user_dict["id"],
+        user_dict["username"],
+        user_row["token_version"],
+    )
 
     return {
         "access_token": token,
@@ -308,7 +437,7 @@ def login_user(data: LoginRequest) -> dict[str, Any]:
 
     with get_connection() as conn:
         row = conn.execute(
-            "SELECT id, username, email, password_hash, created_at "
+            "SELECT id, username, email, password_hash, token_version, created_at "
             "FROM users WHERE lower(email) = ? OR lower(username) = ?",
             (login_lower, login_lower),
         ).fetchone()
@@ -325,12 +454,84 @@ def login_user(data: LoginRequest) -> dict[str, Any]:
         "email": row["email"],
         "created_at": row["created_at"],
     }
-    token = create_access_token(user_dict["id"], user_dict["username"])
+    token = create_access_token(
+        user_dict["id"],
+        user_dict["username"],
+        row["token_version"],
+    )
 
     return {
         "access_token": token,
         "token_type": "bearer",
         "user": user_dict,
+    }
+
+
+@app.post("/api/auth/logout")
+def logout_user(
+    auth_info: dict[str, Any] = Depends(get_current_auth),
+) -> dict[str, str]:
+    """Отзывает текущий JWT-токен на сервере (добавляет jti в revoked_tokens)."""
+    jti = auth_info.get("jti")
+    exp_iso = auth_info.get("exp_iso")
+
+    with get_connection() as conn:
+        conn.execute("DELETE FROM revoked_tokens WHERE expires_at < datetime('now')")
+        if jti:
+            conn.execute(
+                "INSERT OR IGNORE INTO revoked_tokens (jti, expires_at) VALUES (?, ?)",
+                (jti, exp_iso),
+            )
+        conn.commit()
+
+    return {"detail": "Вы успешно вышли из системы. Сессия завершена на сервере."}
+
+
+@app.post("/api/auth/change-password")
+def change_password(
+    data: ChangePasswordRequest,
+    auth_info: dict[str, Any] = Depends(get_current_auth),
+) -> dict[str, Any]:
+    """Меняет пароль пользователя и аннулирует все ранее выданные JWT-токены."""
+    user = auth_info["user"]
+
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT password_hash, token_version FROM users WHERE id = ?",
+            (user["id"],),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Пользователь не найден.",
+            )
+
+        if not verify_password(data.current_password, row["password_hash"]):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Текущий пароль указан неверно.",
+            )
+
+        if data.current_password == data.new_password:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Новый пароль должен отличаться от текущего.",
+            )
+
+        new_hash = hash_password(data.new_password)
+        new_version = row["token_version"] + 1
+        conn.execute(
+            "UPDATE users SET password_hash = ?, token_version = ? WHERE id = ?",
+            (new_hash, new_version, user["id"]),
+        )
+        conn.commit()
+
+    new_token = create_access_token(user["id"], user["username"], new_version)
+    return {
+        "access_token": new_token,
+        "token_type": "bearer",
+        "user": user,
+        "detail": "Пароль успешно изменен. Все старые сессии завершены.",
     }
 
 
@@ -343,41 +544,120 @@ def get_me(current_user: dict[str, Any] = Depends(get_current_user)) -> dict[str
 # =============================================================================
 # Эндпоинты заказов (только для авторизованных пользователей)
 # =============================================================================
+def _format_order(order_row: Any, item_rows: list[Any]) -> dict[str, Any]:
+    return {
+        "id": order_row["id"],
+        "user_id": order_row["user_id"],
+        "total_price": order_row["total_price"],
+        "status": order_row["status"],
+        "delivery_address": order_row["delivery_address"],
+        "phone": order_row["phone"],
+        "comment": order_row["comment"],
+        "created_at": order_row["created_at"],
+        "items": [
+            {
+                "product_id": it["product_id"],
+                "product_name": it["product_name"],
+                "price": it["price"],
+                "quantity": it["quantity"],
+            }
+            for it in item_rows
+        ],
+    }
+
+
 @app.post("/api/orders", status_code=status.HTTP_201_CREATED)
 def create_order(
     order_data: OrderCreateRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Создает заказ из корзины текущего пользователя, пересчитывая сумму на сервере."""
-    with get_connection() as conn:
+    """
+    Создает заказ:
+    - схлопывает дубликаты product_id и проверяет лимит 99 шт. после слияния;
+    - в одной транзакции проверяет и списывает остаток на складе;
+    - пересчитывает итоговую сумму строго по ценам из БД.
+    """
+    merged_quantities: dict[int, int] = {}
+    for item in order_data.items:
+        merged_quantities[item.product_id] = (
+            merged_quantities.get(item.product_id, 0) + item.quantity
+        )
+
+    for product_id, total_qty in merged_quantities.items():
+        if total_qty < 1 or total_qty > MAX_ITEM_QUANTITY:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    f"Суммарное количество товара (ID {product_id}) не может "
+                    f"превышать {MAX_ITEM_QUANTITY} шт. (запрошено: {total_qty})."
+                ),
+            )
+
+    conn = get_connection()
+    try:
+        conn.isolation_level = None
+        conn.execute("BEGIN IMMEDIATE")
+
         resolved_items: list[dict[str, Any]] = []
         total_price = 0
 
-        for item in order_data.items:
+        for product_id, qty in sorted(merged_quantities.items()):
             product = conn.execute(
-                "SELECT id, name, price FROM products WHERE id = ?",
-                (item.product_id,),
+                "SELECT id, name, price, stock FROM products WHERE id = ?",
+                (product_id,),
             ).fetchone()
             if product is None:
+                conn.execute("ROLLBACK")
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
-                    detail=f"Товар с ID {item.product_id} не найден в каталоге.",
+                    detail=f"Товар с ID {product_id} не найден в каталоге.",
                 )
 
-            subtotal = product["price"] * item.quantity
+            if product["stock"] < qty:
+                conn.execute("ROLLBACK")
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        f"Недостаточно товара «{product['name']}» на складе "
+                        f"(доступно: {product['stock']} шт., запрошено: {qty} шт.)."
+                    ),
+                )
+
+            stock_cursor = conn.execute(
+                "UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?",
+                (qty, product_id, qty),
+            )
+            if stock_cursor.rowcount == 0:
+                conn.execute("ROLLBACK")
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Недостаточно товара «{product['name']}» на складе.",
+                )
+
+            subtotal = product["price"] * qty
             total_price += subtotal
             resolved_items.append(
                 {
                     "product_id": product["id"],
                     "product_name": product["name"],
                     "price": product["price"],
-                    "quantity": item.quantity,
+                    "quantity": qty,
                 }
             )
 
         cursor = conn.execute(
-            "INSERT INTO orders (user_id, total_price, status) VALUES (?, ?, ?)",
-            (current_user["id"], total_price, "Оформлен"),
+            """
+            INSERT INTO orders (user_id, total_price, status, delivery_address, phone, comment)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                current_user["id"],
+                total_price,
+                "Оформлен",
+                order_data.delivery_address,
+                order_data.phone,
+                order_data.comment,
+            ),
         )
         order_id = cursor.lastrowid
 
@@ -396,18 +676,36 @@ def create_order(
                 ),
             )
 
-        conn.commit()
+        conn.execute("COMMIT")
 
         order_row = conn.execute(
-            "SELECT id, user_id, total_price, status, comment, created_at FROM orders WHERE id = ?",
+            """
+            SELECT id, user_id, total_price, status, delivery_address, phone, comment, created_at
+            FROM orders WHERE id = ?
+            """,
             (order_id,),
         ).fetchone()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        try:
+            conn.execute("ROLLBACK")
+        except Exception:
+            pass
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Не удалось оформить заказ.",
+        ) from exc
+    finally:
+        conn.close()
 
     return {
         "id": order_row["id"],
         "user_id": order_row["user_id"],
         "total_price": order_row["total_price"],
         "status": order_row["status"],
+        "delivery_address": order_row["delivery_address"],
+        "phone": order_row["phone"],
         "comment": order_row["comment"],
         "created_at": order_row["created_at"],
         "items": resolved_items,
@@ -416,19 +714,31 @@ def create_order(
 
 @app.get("/api/orders/my")
 def get_my_orders(
+    response: Response,
+    limit: int | None = Query(default=None, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
-    """Возвращает историю заказов текущего авторизованного пользователя."""
+    """Возвращает историю заказов текущего пользователя (с поддержкой limit/offset)."""
     with get_connection() as conn:
-        order_rows = conn.execute(
-            """
-            SELECT id, total_price, status, comment, created_at
+        total_row = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM orders WHERE user_id = ?",
+            (current_user["id"],),
+        ).fetchone()
+        total_count = total_row["cnt"] if total_row else 0
+
+        query_sql = """
+            SELECT id, user_id, total_price, status, delivery_address, phone, comment, created_at
             FROM orders
             WHERE user_id = ?
             ORDER BY created_at DESC, id DESC
-            """,
-            (current_user["id"],),
-        ).fetchall()
+        """
+        query_params: list[Any] = [current_user["id"]]
+        if limit is not None:
+            query_sql += " LIMIT ? OFFSET ?"
+            query_params.extend([limit, offset])
+
+        order_rows = conn.execute(query_sql, query_params).fetchall()
 
         orders: list[dict[str, Any]] = []
         for order in order_rows:
@@ -441,26 +751,9 @@ def get_my_orders(
                 """,
                 (order["id"],),
             ).fetchall()
+            orders.append(_format_order(order, item_rows))
 
-            orders.append(
-                {
-                    "id": order["id"],
-                    "total_price": order["total_price"],
-                    "status": order["status"],
-                    "comment": order["comment"],
-                    "created_at": order["created_at"],
-                    "items": [
-                        {
-                            "product_id": it["product_id"],
-                            "product_name": it["product_name"],
-                            "price": it["price"],
-                            "quantity": it["quantity"],
-                        }
-                        for it in item_rows
-                    ],
-                }
-            )
-
+    response.headers["X-Total-Count"] = str(total_count)
     return orders
 
 
@@ -470,23 +763,38 @@ def update_order_status(
     order_data: OrderUpdateRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Обновляет статус заказа текущего пользователя на «Отменен»."""
-    with get_connection() as conn:
-        cursor = conn.execute(
-            "UPDATE orders SET status = ? WHERE id = ? AND user_id = ?",
-            (order_data.status, order_id, current_user["id"]),
-        )
-        if cursor.rowcount == 0:
+    """
+    Обновляет статус заказа текущего пользователя на «Отменен».
+    Допускается только переход из статуса «Оформлен», при отмене остаток возвращается на склад.
+    """
+    conn = get_connection()
+    try:
+        conn.isolation_level = None
+        conn.execute("BEGIN IMMEDIATE")
+
+        existing = conn.execute(
+            "SELECT id, status FROM orders WHERE id = ? AND user_id = ?",
+            (order_id, current_user["id"]),
+        ).fetchone()
+        if existing is None:
+            conn.execute("ROLLBACK")
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Заказ не найден.",
             )
-        conn.commit()
 
-        order_row = conn.execute(
-            "SELECT id, user_id, total_price, status, comment, created_at FROM orders WHERE id = ?",
-            (order_id,),
-        ).fetchone()
+        if existing["status"] != "Оформлен":
+            conn.execute("ROLLBACK")
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f'Отменить можно только заказ в статусе «Оформлен» (текущий статус: «{existing["status"]}»).',
+            )
+
+        conn.execute(
+            "UPDATE orders SET status = ? WHERE id = ? AND user_id = ? AND status = 'Оформлен'",
+            (order_data.status, order_id, current_user["id"]),
+        )
+
         item_rows = conn.execute(
             """
             SELECT product_id, product_name, price, quantity
@@ -497,23 +805,36 @@ def update_order_status(
             (order_id,),
         ).fetchall()
 
-    return {
-        "id": order_row["id"],
-        "user_id": order_row["user_id"],
-        "total_price": order_row["total_price"],
-        "status": order_row["status"],
-        "comment": order_row["comment"],
-        "created_at": order_row["created_at"],
-        "items": [
-            {
-                "product_id": it["product_id"],
-                "product_name": it["product_name"],
-                "price": it["price"],
-                "quantity": it["quantity"],
-            }
-            for it in item_rows
-        ],
-    }
+        for it in item_rows:
+            conn.execute(
+                "UPDATE products SET stock = stock + ? WHERE id = ?",
+                (it["quantity"], it["product_id"]),
+            )
+
+        conn.execute("COMMIT")
+
+        order_row = conn.execute(
+            """
+            SELECT id, user_id, total_price, status, delivery_address, phone, comment, created_at
+            FROM orders WHERE id = ?
+            """,
+            (order_id,),
+        ).fetchone()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        try:
+            conn.execute("ROLLBACK")
+        except Exception:
+            pass
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Не удалось обновить статус заказа.",
+        ) from exc
+    finally:
+        conn.close()
+
+    return _format_order(order_row, item_rows)
 
 
 @app.delete("/api/orders/{order_id}")
@@ -521,16 +842,22 @@ def delete_order(
     order_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, str]:
-    """Удаляет заказ и его позиции, если заказ принадлежит текущему пользователю."""
+    """Удаляет заказ из истории. Удалить можно только отмененный заказ."""
     with get_connection() as conn:
         existing = conn.execute(
-            "SELECT id FROM orders WHERE id = ? AND user_id = ?",
+            "SELECT id, status FROM orders WHERE id = ? AND user_id = ?",
             (order_id, current_user["id"]),
         ).fetchone()
         if existing is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Заказ не найден.",
+            )
+
+        if existing["status"] != "Отменен":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Удалить из истории можно только отмененный заказ. Сначала отмените заказ.",
             )
 
         conn.execute("DELETE FROM order_items WHERE order_id = ?", (order_id,))
@@ -540,7 +867,35 @@ def delete_order(
         )
         conn.commit()
 
-    return {"detail": "Заказ удален"}
+    return {"detail": "Заказ удален из истории"}
+
+
+# =============================================================================
+# Эндпоинт заявок с формы обратной связи (контакты)
+# =============================================================================
+@app.post("/api/contacts", status_code=status.HTTP_201_CREATED)
+def create_contact_message(data: ContactCreateRequest) -> dict[str, Any]:
+    """Сохраняет заявку обратной связи в базу данных."""
+    with get_connection() as conn:
+        cursor = conn.execute(
+            "INSERT INTO contact_messages (name, email, message) VALUES (?, ?, ?)",
+            (data.name, data.email, data.message),
+        )
+        conn.commit()
+        msg_id = cursor.lastrowid
+        row = conn.execute(
+            "SELECT id, name, email, message, created_at FROM contact_messages WHERE id = ?",
+            (msg_id,),
+        ).fetchone()
+
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "email": row["email"],
+        "message": row["message"],
+        "created_at": row["created_at"],
+        "detail": f"Заявка №{row['id']} успешно отправлена и сохранена.",
+    }
 
 
 # =============================================================================

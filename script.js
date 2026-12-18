@@ -1,13 +1,13 @@
 /**
- * KitchenTech — клиентская логика сайта (ПР 2 + ПР 3)
+ * KitchenTech — клиентская логика сайта
  * Функционал:
  * 1. Загрузка каталога, популярных моделей и карточки товара с сервера FastAPI (/api/products).
- * 2. Авторизация, регистрация (JWT), личный кабинет и история заказов (account.html).
- * 3. Корзина (localStorage) и оформление заказа на сервере (POST /api/orders).
+ * 2. Авторизация, регистрация, серверный выход (отзыв JWT), смена пароля и история заказов (account.html).
+ * 3. Корзина (localStorage) с синхронизацией цен из БД, изменением количества (до 99 шт.) и оформлением заказа (POST /api/orders).
  * 4. Внешнее API ЦБ РФ (fetch) для отображения и пересчета цен в RUB / USD / EUR / CNY.
- * 5. Фильтрация каталога по категории, бренду, габаритам встраивания и цене с валидацией, сортировка.
+ * 5. Фильтрация каталога по категории, бренду, числовым габаритам ниши и цене с валидацией, сортировка и пагинация «Показать ещё».
  * 6. Галерея изображений товара со стрелками, миниатюрами и управлением с клавиатуры.
- * 7. Валидация форм обратной связи (в контактах и в глобальном подвале) без alert().
+ * 7. Отправка заявок обратной связи на сервер (POST /api/contacts) с валидацией без alert().
  */
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -15,6 +15,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const AUTH_TOKEN_KEY = 'kitchentech_token';
     const AUTH_USER_KEY = 'kitchentech_user';
     const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const PHONE_ALLOWED_REGEX = /^[\d\s+\-()]+$/;
+    const MAX_ITEM_QTY = 99;
+    const CATALOG_PAGE_SIZE = 6;
+    const ORDERS_PAGE_SIZE = 5;
 
     const CURRENCY_SYMBOLS = {
         RUB: '₽',
@@ -76,8 +80,28 @@ document.addEventListener('DOMContentLoaded', () => {
         const navLogoutBtn = document.getElementById('nav-logout-btn');
         if (!navLogoutBtn) return;
 
-        navLogoutBtn.addEventListener('click', () => {
+        navLogoutBtn.addEventListener('click', async () => {
+            const token = getAuthToken();
+            if (token) {
+                try {
+                    await fetch('/api/auth/logout', {
+                        method: 'POST',
+                        headers: {
+                            Authorization: `Bearer ${token}`
+                        }
+                    });
+                } catch (_err) {
+                    // Даже при сетевой ошибке очищаем клиентскую сессию
+                }
+            }
+
             clearAuthSession();
+            localStorage.removeItem('cart');
+
+            if (document.getElementById('cart-tbody')) {
+                renderCartTable();
+            }
+
             if (document.activeElement instanceof HTMLElement) {
                 document.activeElement.blur();
             }
@@ -123,6 +147,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function saveCart(cart) {
         localStorage.setItem('cart', JSON.stringify(cart));
+    }
+
+    function getMaxQtyForItem(itemData) {
+        const stock = typeof itemData.stock === 'number' && !isNaN(itemData.stock)
+            ? itemData.stock
+            : MAX_ITEM_QTY;
+        return Math.max(0, Math.min(MAX_ITEM_QTY, stock));
     }
 
     function formatPrice(rubAmount) {
@@ -257,7 +288,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // =========================================================================
-    // 4. КНОПКИ ДОБАВЛЕНИЯ В КОРЗИНУ И СЧЕТЧИКИ
+    // 4. КНОПКИ ДОБАВЛЕНИЯ В КОРЗИНУ И СЧЕТЧИКИ (С ПОТОЛКОМ 99 И ОСТАТКОМ)
     // =========================================================================
     function findCartItem(cart, itemData) {
         return cart.find(i => (itemData.id && i.id === itemData.id) || i.name === itemData.name);
@@ -270,28 +301,46 @@ document.addEventListener('DOMContentLoaded', () => {
     function renderQtyControls(button, itemData, currentQty) {
         button.classList.add('is-hidden');
 
+        const maxAllowed = getMaxQtyForItem(itemData);
+        const clampedQty = Math.min(currentQty, maxAllowed || MAX_ITEM_QTY);
+
         const controls = document.createElement('div');
         controls.className = 'qty-controls';
         controls.innerHTML = `
             <button type="button" class="btn btn-minus" aria-label="Уменьшить количество">-</button>
-            <span class="qty-display">${currentQty}</span>
+            <span class="qty-display">${clampedQty}</span>
             <button type="button" class="btn btn-plus" aria-label="Увеличить количество">+</button>
         `;
 
         button.parentNode.insertBefore(controls, button.nextSibling);
 
-        controls.querySelector('.btn-plus').addEventListener('click', () => {
+        const plusBtn = controls.querySelector('.btn-plus');
+        const minusBtn = controls.querySelector('.btn-minus');
+        const qtyDisplay = controls.querySelector('.qty-display');
+
+        function syncPlusState(qty) {
+            plusBtn.disabled = qty >= maxAllowed;
+        }
+
+        syncPlusState(clampedQty);
+
+        plusBtn.addEventListener('click', () => {
             const cart = getCart();
             const item = findCartItem(cart, itemData);
             if (item) {
-                item.qty += 1;
+                if (item.qty >= maxAllowed) {
+                    syncPlusState(item.qty);
+                    return;
+                }
+                item.qty = Math.min(item.qty + 1, maxAllowed);
                 if (itemData.id) item.id = itemData.id;
-                controls.querySelector('.qty-display').textContent = item.qty;
+                qtyDisplay.textContent = item.qty;
+                syncPlusState(item.qty);
                 saveCart(cart);
             }
         });
 
-        controls.querySelector('.btn-minus').addEventListener('click', () => {
+        minusBtn.addEventListener('click', () => {
             const cart = getCart();
             const itemIndex = findCartItemIndex(cart, itemData);
             if (itemIndex > -1) {
@@ -302,7 +351,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     controls.remove();
                     button.classList.remove('is-hidden');
                 } else {
-                    controls.querySelector('.qty-display').textContent = cart[itemIndex].qty;
+                    qtyDisplay.textContent = cart[itemIndex].qty;
+                    syncPlusState(cart[itemIndex].qty);
                     saveCart(cart);
                 }
             }
@@ -320,24 +370,39 @@ document.addEventListener('DOMContentLoaded', () => {
             const price = parseInt(btn.getAttribute('data-price'), 10);
             const img = btn.getAttribute('data-img');
             const specs = btn.getAttribute('data-specs');
+            const stockAttr = btn.getAttribute('data-stock');
+            const stock = stockAttr !== null ? parseInt(stockAttr, 10) : MAX_ITEM_QTY;
             const itemData = {
                 id: isNaN(id) ? null : id,
                 name,
                 price,
                 img,
-                specs
+                specs,
+                stock: isNaN(stock) ? MAX_ITEM_QTY : stock
             };
+
+            const maxAllowed = getMaxQtyForItem(itemData);
+            if (maxAllowed <= 0) {
+                btn.disabled = true;
+                btn.textContent = 'Нет в наличии';
+                return;
+            }
 
             const cartItem = findCartItem(cart, itemData);
             if (cartItem && cartItem.qty > 0) {
                 if (itemData.id && !cartItem.id) {
                     cartItem.id = itemData.id;
-                    saveCart(cart);
                 }
+                if (cartItem.qty > maxAllowed) {
+                    cartItem.qty = maxAllowed;
+                }
+                cartItem.stock = itemData.stock;
+                saveCart(cart);
                 renderQtyControls(btn, itemData, cartItem.qty);
             }
 
             btn.addEventListener('click', () => {
+                if (maxAllowed <= 0) return;
                 const currentCart = getCart();
                 const existing = findCartItem(currentCart, itemData);
                 if (!existing) {
@@ -347,6 +412,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         price,
                         img,
                         specs,
+                        stock: itemData.stock,
                         qty: 1
                     });
                     saveCart(currentCart);
@@ -368,7 +434,11 @@ document.addEventListener('DOMContentLoaded', () => {
         article.dataset.w = String(product.width);
         article.dataset.h = String(product.height);
         article.dataset.d = String(product.depth);
+        article.dataset.nicheW = String(product.niche_width);
+        article.dataset.nicheH = String(product.niche_height);
+        article.dataset.nicheD = String(product.niche_depth);
         article.dataset.price = String(product.price);
+        article.dataset.stock = String(product.stock);
 
         const img = document.createElement('img');
         img.src = product.image;
@@ -381,8 +451,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (showDimensions) {
             const dims = document.createElement('p');
-            dims.textContent = `ШхВхГ: ${product.width}x${product.height}x${product.depth} см`;
+            dims.className = 'card-spec-line';
+            dims.textContent = `Прибор: ${product.width}×${product.height}×${product.depth} см`;
             article.appendChild(dims);
+
+            const nicheDims = document.createElement('p');
+            nicheDims.className = 'card-spec-line';
+            nicheDims.textContent = `Ниша: ${product.niche_specs}`;
+            article.appendChild(nicheDims);
+
+            const stockEl = document.createElement('p');
+            stockEl.className = product.stock > 0 ? 'card-stock' : 'card-stock is-out';
+            stockEl.textContent = product.stock > 0
+                ? `В наличии: ${product.stock} шт.`
+                : 'Нет в наличии';
+            article.appendChild(stockEl);
         }
 
         const priceEl = document.createElement('p');
@@ -400,12 +483,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const addBtn = document.createElement('button');
         addBtn.type = 'button';
         addBtn.className = 'btn btn-buy mt-1 add-cart-btn';
-        addBtn.textContent = 'Добавить в корзину';
+        addBtn.textContent = product.stock > 0 ? 'Добавить в корзину' : 'Нет в наличии';
+        if (product.stock <= 0) {
+            addBtn.disabled = true;
+        }
         addBtn.setAttribute('data-id', String(product.id));
         addBtn.setAttribute('data-name', product.name);
         addBtn.setAttribute('data-price', String(product.price));
         addBtn.setAttribute('data-img', product.image);
         addBtn.setAttribute('data-specs', product.specs);
+        addBtn.setAttribute('data-stock', String(product.stock));
         article.appendChild(addBtn);
 
         return article;
@@ -450,7 +537,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // =========================================================================
-    // 7. КАТАЛОГ: ЗАГРУЗКА ИЗ API, ФИЛЬТРЫ И СОРТИРОВКА (catalog.html)
+    // 7. КАТАЛОГ: ЗАГРУЗКА ИЗ API, ФИЛЬТРЫ ПО НИШЕ, СОРТИРОВКА И ПАГИНАЦИЯ
     // =========================================================================
     function showFieldError(inputEl, errorId, message) {
         if (inputEl) inputEl.classList.toggle('input-error', Boolean(message));
@@ -464,6 +551,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const countEl = document.getElementById('catalog-count');
         const emptyMsg = document.getElementById('empty-catalog-msg');
         const loadingMsg = document.getElementById('catalog-loading-msg');
+        const paginationBar = document.getElementById('catalog-pagination');
+        const loadMoreBtn = document.getElementById('catalog-load-more-btn');
 
         if (!filterForm || !catalogGrid) return;
 
@@ -517,6 +606,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const dInput = document.getElementById('filter-d');
         const minPriceInput = document.getElementById('filter-price-min');
         const maxPriceInput = document.getElementById('filter-price-max');
+
+        let orderedCards = [...cards];
+        let visibleLimit = CATALOG_PAGE_SIZE;
 
         function validateFilterInputs() {
             let isValid = true;
@@ -572,8 +664,11 @@ document.addEventListener('DOMContentLoaded', () => {
             return isValid;
         }
 
-        function applyFilters() {
+        function applyFilters({ resetPagination = true } = {}) {
             if (!validateFilterInputs()) return;
+            if (resetPagination) {
+                visibleLimit = CATALOG_PAGE_SIZE;
+            }
 
             const searchQuery = searchInput ? searchInput.value.trim().toLowerCase() : '';
             const selectedCategory = document.getElementById('category-select').value;
@@ -585,61 +680,79 @@ document.addEventListener('DOMContentLoaded', () => {
             const minPrice = parseFloat(minPriceInput.value);
             const maxPrice = parseFloat(maxPriceInput.value);
 
-            let visibleCount = 0;
+            const matchedCards = [];
 
-            cards.forEach(card => {
+            orderedCards.forEach(card => {
                 let match = true;
 
-                const cardCategory = card.getAttribute('data-category');
-                const cardBrand = card.getAttribute('data-brand');
-                const cardW = parseFloat(card.getAttribute('data-w'));
-                const cardH = parseFloat(card.getAttribute('data-h'));
-                const cardD = parseFloat(card.getAttribute('data-d'));
-                const cardPrice = parseFloat(card.getAttribute('data-price'));
+                const cardCategory = card.dataset.category;
+                const cardBrand = card.dataset.brand;
+                const nicheW = parseFloat(card.dataset.nicheW);
+                const nicheH = parseFloat(card.dataset.nicheH);
+                const nicheD = parseFloat(card.dataset.nicheD);
+                const cardPrice = parseFloat(card.dataset.price);
 
                 if (searchQuery && !(card.dataset.searchText || '').includes(searchQuery)) match = false;
                 if (selectedCategory !== 'all' && cardCategory !== selectedCategory) match = false;
                 if (selectedBrands.length > 0 && !selectedBrands.includes(cardBrand)) match = false;
 
-                if (!isNaN(filterW) && cardW > filterW) match = false;
-                if (!isNaN(filterH) && cardH > filterH) match = false;
-                if (!isNaN(filterD) && cardD > filterD) match = false;
+                if (!isNaN(filterW) && nicheW > filterW) match = false;
+                if (!isNaN(filterH) && nicheH > filterH) match = false;
+                if (!isNaN(filterD) && nicheD > filterD) match = false;
 
                 if (!isNaN(minPrice) && cardPrice < minPrice) match = false;
                 if (!isNaN(maxPrice) && cardPrice > maxPrice) match = false;
 
-                card.classList.toggle('is-hidden', !match);
-                if (match) visibleCount += 1;
+                if (match) {
+                    matchedCards.push(card);
+                } else {
+                    card.classList.add('is-hidden');
+                }
+            });
+
+            let shownCount = 0;
+            matchedCards.forEach((card, idx) => {
+                const isVisible = idx < visibleLimit;
+                card.classList.toggle('is-hidden', !isVisible);
+                if (isVisible) shownCount += 1;
             });
 
             if (countEl) {
-                countEl.textContent = `Найдено моделей: ${visibleCount}`;
+                if (matchedCards.length === 0) {
+                    countEl.textContent = 'Найдено моделей: 0';
+                } else if (shownCount < matchedCards.length) {
+                    countEl.textContent = `Показано ${shownCount} из ${matchedCards.length} моделей`;
+                } else {
+                    countEl.textContent = `Найдено моделей: ${matchedCards.length}`;
+                }
             }
             if (emptyMsg) {
-                emptyMsg.classList.toggle('is-hidden', visibleCount > 0);
+                emptyMsg.classList.toggle('is-hidden', matchedCards.length > 0);
+            }
+            if (paginationBar) {
+                paginationBar.classList.toggle('is-hidden', shownCount >= matchedCards.length);
             }
         }
 
         function sortCatalogCards() {
             if (!sortSelect) return;
             const mode = sortSelect.value;
-            let sorted;
 
             if (mode === 'price-asc') {
-                sorted = [...cards].sort((a, b) => parseFloat(a.dataset.price) - parseFloat(b.dataset.price));
+                orderedCards = [...cards].sort((a, b) => parseFloat(a.dataset.price) - parseFloat(b.dataset.price));
             } else if (mode === 'price-desc') {
-                sorted = [...cards].sort((a, b) => parseFloat(b.dataset.price) - parseFloat(a.dataset.price));
+                orderedCards = [...cards].sort((a, b) => parseFloat(b.dataset.price) - parseFloat(a.dataset.price));
             } else if (mode === 'name-asc') {
-                sorted = [...cards].sort((a, b) => {
+                orderedCards = [...cards].sort((a, b) => {
                     const nameA = a.querySelector('h3')?.textContent.trim() || '';
                     const nameB = b.querySelector('h3')?.textContent.trim() || '';
                     return nameA.localeCompare(nameB, 'ru');
                 });
             } else {
-                sorted = cards;
+                orderedCards = [...cards];
             }
 
-            sorted.forEach(card => {
+            orderedCards.forEach(card => {
                 if (emptyMsg) {
                     catalogGrid.insertBefore(card, emptyMsg);
                 } else {
@@ -648,24 +761,31 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
 
+        if (loadMoreBtn) {
+            loadMoreBtn.addEventListener('click', () => {
+                visibleLimit += CATALOG_PAGE_SIZE;
+                applyFilters({ resetPagination: false });
+            });
+        }
+
         if (sortSelect) {
             sortSelect.addEventListener('change', () => {
                 sortCatalogCards();
-                applyFilters();
+                applyFilters({ resetPagination: true });
             });
         }
 
         if (searchInput) {
-            searchInput.addEventListener('input', applyFilters);
+            searchInput.addEventListener('input', () => applyFilters({ resetPagination: true }));
         }
 
         if (applyBtn) {
-            applyBtn.addEventListener('click', applyFilters);
+            applyBtn.addEventListener('click', () => applyFilters({ resetPagination: true }));
         }
 
         filterForm.addEventListener('submit', e => {
             e.preventDefault();
-            applyFilters();
+            applyFilters({ resetPagination: true });
         });
 
         if (resetBtn) {
@@ -682,7 +802,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const el = document.getElementById(id);
                     if (el) el.textContent = '';
                 });
-                applyFilters();
+                applyFilters({ resetPagination: true });
             });
         }
 
@@ -695,7 +815,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
 
-        applyFilters();
+        applyFilters({ resetPagination: true });
     }
 
     // =========================================================================
@@ -756,15 +876,31 @@ document.addEventListener('DOMContentLoaded', () => {
         const loadingEl = document.getElementById('product-loading');
         const errorBox = document.getElementById('product-error');
         const errorText = document.getElementById('product-error-text');
+        const cartSlot = document.getElementById('product-cart-slot');
 
         if (!productArticle || !titleEl) return;
 
+        function showNotFound(message) {
+            if (loadingEl) loadingEl.classList.add('is-hidden');
+            productArticle.classList.add('is-hidden');
+            if (cartSlot) cartSlot.innerHTML = '';
+            document.title = 'Товар не найден - KitchenTech';
+            titleEl.textContent = 'Товар не найден';
+            if (errorText) errorText.textContent = message;
+            if (errorBox) errorBox.classList.remove('is-hidden');
+        }
+
         const params = new URLSearchParams(window.location.search);
         const rawId = params.get('id');
-        const productId = rawId ? rawId.trim() : '1';
+        const trimmedId = rawId ? rawId.trim() : '';
+
+        if (!trimmedId || !/^\d+$/.test(trimmedId) || parseInt(trimmedId, 10) <= 0) {
+            showNotFound('Товар не найден. Не указан корректный идентификатор товара.');
+            return;
+        }
 
         try {
-            const response = await fetch(`/api/products/${encodeURIComponent(productId)}`);
+            const response = await fetch(`/api/products/${encodeURIComponent(trimmedId)}`);
             if (!response.ok) {
                 let msg = 'Товар не найден.';
                 try {
@@ -773,10 +909,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 } catch (_e) {
                     // оставляем сообщение по умолчанию
                 }
-                if (loadingEl) loadingEl.classList.add('is-hidden');
-                titleEl.textContent = 'Товар не найден';
-                if (errorText) errorText.textContent = msg;
-                if (errorBox) errorBox.classList.remove('is-hidden');
+                showNotFound(msg);
                 return;
             }
 
@@ -792,7 +925,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     ['Тип', product.short_type],
                     ['Характеристика', product.capacity_spec],
                     ['Габариты прибора (ШхВхГ)', product.specs],
-                    ['Габариты ниши для встраивания (ШхВхГ)', product.niche_specs]
+                    ['Габариты ниши для встраивания (ШхВхГ)', product.niche_specs],
+                    ['Наличие на складе', product.stock > 0 ? `${product.stock} шт.` : 'Нет в наличии']
                 ];
                 specRows.forEach(([label, value]) => {
                     const li = document.createElement('li');
@@ -813,18 +947,21 @@ document.addEventListener('DOMContentLoaded', () => {
                 priceEl.textContent = formatPrice(product.price);
             }
 
-            const cartSlot = document.getElementById('product-cart-slot');
             if (cartSlot) {
                 cartSlot.innerHTML = '';
                 const addBtn = document.createElement('button');
                 addBtn.type = 'button';
                 addBtn.className = 'btn btn-buy add-cart-btn';
-                addBtn.textContent = 'Добавить в корзину';
+                addBtn.textContent = product.stock > 0 ? 'Добавить в корзину' : 'Нет в наличии';
+                if (product.stock <= 0) {
+                    addBtn.disabled = true;
+                }
                 addBtn.setAttribute('data-id', String(product.id));
                 addBtn.setAttribute('data-name', product.name);
                 addBtn.setAttribute('data-price', String(product.price));
                 addBtn.setAttribute('data-img', product.image);
                 addBtn.setAttribute('data-specs', product.specs);
+                addBtn.setAttribute('data-stock', String(product.stock));
                 cartSlot.appendChild(addBtn);
                 initCartButtons(cartSlot);
             }
@@ -858,10 +995,7 @@ document.addEventListener('DOMContentLoaded', () => {
             initProductGallery();
             updateAllPricesOnPage();
         } catch (_error) {
-            if (loadingEl) loadingEl.classList.add('is-hidden');
-            titleEl.textContent = 'Ошибка загрузки';
-            if (errorText) errorText.textContent = 'Не удалось связаться с сервером. Проверьте подключение.';
-            if (errorBox) errorBox.classList.remove('is-hidden');
+            showNotFound('Не удалось связаться с сервером. Проверьте подключение.');
         }
     }
 
@@ -888,7 +1022,14 @@ document.addEventListener('DOMContentLoaded', () => {
         cartTbody.innerHTML = '';
         let totalSum = 0;
 
-        cart.forEach(item => {
+        cart.forEach((item, index) => {
+            const maxAllowed = getMaxQtyForItem(item) || MAX_ITEM_QTY;
+            const safeQty = Math.min(Math.max(1, Number(item.qty) || 1), maxAllowed);
+            if (safeQty !== item.qty) {
+                item.qty = safeQty;
+                saveCart(cart);
+            }
+
             const rowTotal = item.price * item.qty;
             totalSum += rowTotal;
 
@@ -910,7 +1051,52 @@ document.addEventListener('DOMContentLoaded', () => {
             specsTd.textContent = item.specs || '';
 
             const qtyTd = document.createElement('td');
-            qtyTd.textContent = `${item.qty} шт.`;
+            const qtyWrap = document.createElement('div');
+            qtyWrap.className = 'cart-qty-controls';
+
+            const minusBtn = document.createElement('button');
+            minusBtn.type = 'button';
+            minusBtn.className = 'btn';
+            minusBtn.textContent = '-';
+            minusBtn.setAttribute('aria-label', `Уменьшить количество ${item.name}`);
+
+            const qtyValue = document.createElement('span');
+            qtyValue.className = 'cart-qty-value';
+            qtyValue.textContent = String(item.qty);
+
+            const plusBtn = document.createElement('button');
+            plusBtn.type = 'button';
+            plusBtn.className = 'btn';
+            plusBtn.textContent = '+';
+            plusBtn.setAttribute('aria-label', `Увеличить количество ${item.name}`);
+            plusBtn.disabled = item.qty >= maxAllowed;
+
+            minusBtn.addEventListener('click', () => {
+                const updatedCart = getCart();
+                if (!updatedCart[index]) return;
+                updatedCart[index].qty -= 1;
+                if (updatedCart[index].qty <= 0) {
+                    updatedCart.splice(index, 1);
+                }
+                saveCart(updatedCart);
+                renderCartTable();
+            });
+
+            plusBtn.addEventListener('click', () => {
+                const updatedCart = getCart();
+                if (!updatedCart[index]) return;
+                const itemMax = getMaxQtyForItem(updatedCart[index]) || MAX_ITEM_QTY;
+                if (updatedCart[index].qty < itemMax) {
+                    updatedCart[index].qty += 1;
+                    saveCart(updatedCart);
+                    renderCartTable();
+                }
+            });
+
+            qtyWrap.appendChild(minusBtn);
+            qtyWrap.appendChild(qtyValue);
+            qtyWrap.appendChild(plusBtn);
+            qtyTd.appendChild(qtyWrap);
 
             const priceTd = document.createElement('td');
             priceTd.textContent = formatPrice(rowTotal);
@@ -925,11 +1111,65 @@ document.addEventListener('DOMContentLoaded', () => {
         cartTotal.textContent = `Итоговая сумма: ${formatPrice(totalSum)}`;
     }
 
+    async function syncCartWithServer(setCartStatus) {
+        const cart = getCart();
+        if (cart.length === 0) return;
+
+        try {
+            const response = await fetch('/api/products');
+            if (!response.ok) return;
+            const products = await response.json();
+            if (!Array.isArray(products)) return;
+
+            const productsById = new Map(products.map(p => [p.id, p]));
+            const syncedCart = [];
+            let priceChanged = false;
+            let removedCount = 0;
+
+            cart.forEach(item => {
+                const serverProduct = item.id ? productsById.get(item.id) : null;
+                if (!serverProduct) {
+                    removedCount += 1;
+                    return;
+                }
+                if (item.price !== serverProduct.price) {
+                    priceChanged = true;
+                }
+                const maxQty = Math.max(1, Math.min(MAX_ITEM_QTY, serverProduct.stock || MAX_ITEM_QTY));
+                const nextQty = Math.min(Math.max(1, Number(item.qty) || 1), maxQty);
+                syncedCart.push({
+                    id: serverProduct.id,
+                    name: serverProduct.name,
+                    price: serverProduct.price,
+                    img: serverProduct.image,
+                    specs: serverProduct.specs,
+                    stock: serverProduct.stock,
+                    qty: nextQty
+                });
+            });
+
+            saveCart(syncedCart);
+            renderCartTable();
+
+            if (priceChanged || removedCount > 0) {
+                const notes = [];
+                if (priceChanged) notes.push('Цены в корзине обновлены по актуальному каталогу.');
+                if (removedCount > 0) notes.push('Недоступные позиции были удалены из корзины.');
+                setCartStatus('success', notes.join(' '));
+            }
+        } catch (_err) {
+            // При ошибке сети оставляем текущие данные и покажем ошибку при оформлении
+        }
+    }
+
     function initCartPage() {
         const cartTbody = document.getElementById('cart-tbody');
         const clearCartBtn = document.getElementById('clear-cart-btn');
         const checkoutBtn = document.getElementById('checkout-btn');
         const cartStatus = document.getElementById('cart-status');
+        const addressInput = document.getElementById('checkout-address');
+        const phoneInput = document.getElementById('checkout-phone');
+        const commentInput = document.getElementById('checkout-comment');
 
         if (!cartTbody) return;
 
@@ -941,6 +1181,44 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 cartStatus.textContent = htmlOrText;
             }
+        }
+
+        [addressInput, phoneInput, commentInput].forEach(inp => {
+            if (!inp) return;
+            inp.addEventListener('input', () => {
+                showFieldError(inp, `error-${inp.id}`, '');
+            });
+        });
+
+        function validateCheckoutFields() {
+            let valid = true;
+
+            const addressVal = addressInput ? addressInput.value.trim() : '';
+            if (addressVal.length < 5) {
+                showFieldError(addressInput, 'error-checkout-address', 'Укажите адрес доставки (минимум 5 символов).');
+                valid = false;
+            } else {
+                showFieldError(addressInput, 'error-checkout-address', '');
+            }
+
+            const phoneVal = phoneInput ? phoneInput.value.trim() : '';
+            const digits = phoneVal.replace(/\D/g, '');
+            if (!phoneVal || !PHONE_ALLOWED_REGEX.test(phoneVal) || digits.length < 7 || digits.length > 15) {
+                showFieldError(phoneInput, 'error-checkout-phone', 'Укажите корректный телефон (от 7 до 15 цифр).');
+                valid = false;
+            } else {
+                showFieldError(phoneInput, 'error-checkout-phone', '');
+            }
+
+            const commentVal = commentInput ? commentInput.value.trim() : '';
+            if (commentVal.length > 500) {
+                showFieldError(commentInput, 'error-checkout-comment', 'Комментарий не должен превышать 500 символов.');
+                valid = false;
+            } else {
+                showFieldError(commentInput, 'error-checkout-comment', '');
+            }
+
+            return valid;
         }
 
         if (clearCartBtn) {
@@ -972,6 +1250,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
 
+                if (!validateCheckoutFields()) {
+                    setCartStatus('error', 'Заполните обязательные данные доставки перед оформлением заказа.');
+                    return;
+                }
+
                 const invalidItem = cart.find(i => !i.id);
                 if (invalidItem) {
                     setCartStatus(
@@ -993,7 +1276,10 @@ document.addEventListener('DOMContentLoaded', () => {
                             items: cart.map(item => ({
                                 product_id: item.id,
                                 quantity: item.qty
-                            }))
+                            })),
+                            delivery_address: addressInput ? addressInput.value.trim() : '',
+                            phone: phoneInput ? phoneInput.value.trim() : '',
+                            comment: commentInput ? commentInput.value.trim() : ''
                         })
                     });
 
@@ -1015,10 +1301,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
 
                     localStorage.removeItem('cart');
+                    if (addressInput) addressInput.value = '';
+                    if (phoneInput) phoneInput.value = '';
+                    if (commentInput) commentInput.value = '';
                     renderCartTable();
                     setCartStatus(
                         'success',
-                        `Заказ №${payload.id} успешно оформлен! <a href="account.html" class="status-link">Посмотреть в личном кабинете</a>`,
+                        `Заказ №${payload.id} на сумму ${formatPrice(payload.total_price)} успешно оформлен! <a href="account.html" class="status-link">Посмотреть в личном кабинете</a>`,
                         true
                     );
                 } catch (_error) {
@@ -1030,10 +1319,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         renderCartTable();
+        syncCartWithServer(setCartStatus);
     }
 
     // =========================================================================
-    // 10. ЛИЧНЫЙ КАБИНЕТ, РЕГИСТРАЦИЯ, ВХОД И ЗАКАЗЫ (account.html)
+    // 10. ЛИЧНЫЙ КАБИНЕТ, АВТОРИЗАЦИЯ, СМЕНА ПАРОЛЯ И ЗАКАЗЫ (account.html)
     // =========================================================================
     function initAccountPage() {
         const authSection = document.getElementById('auth-section');
@@ -1042,11 +1332,17 @@ document.addEventListener('DOMContentLoaded', () => {
         const accountPageTitle = document.getElementById('account-page-title');
         const loginForm = document.getElementById('login-form');
         const registerForm = document.getElementById('register-form');
+        const changePasswordForm = document.getElementById('change-password-form');
         const showRegisterBtn = document.getElementById('show-register-btn');
         const showLoginBtn = document.getElementById('show-login-btn');
         const ordersListEl = document.getElementById('orders-list');
+        const ordersPaginationEl = document.getElementById('orders-pagination');
+        const ordersLoadMoreBtn = document.getElementById('orders-load-more-btn');
 
         if (!authSection || !profileSection) return;
+
+        let ordersOffset = 0;
+        let ordersTotal = 0;
 
         function showLoginForm() {
             if (registerForm) registerForm.classList.add('is-hidden');
@@ -1082,18 +1378,244 @@ document.addEventListener('DOMContentLoaded', () => {
             empty.className = 'empty-catalog-msg';
             empty.innerHTML = 'У вас пока нет оформленных заказов. <a href="catalog.html" class="status-link">Перейти в каталог</a>';
             ordersListEl.appendChild(empty);
+            if (ordersPaginationEl) ordersPaginationEl.classList.add('is-hidden');
         }
 
-        async function loadMyOrders() {
+        function updateOrdersPagination() {
+            if (!ordersPaginationEl) return;
+            const loadedCount = ordersListEl ? ordersListEl.querySelectorAll('.order-card').length : 0;
+            ordersPaginationEl.classList.toggle('is-hidden', loadedCount >= ordersTotal);
+        }
+
+        function createOrderCard(order) {
+            const card = document.createElement('article');
+            card.className = 'order-card';
+
+            const header = document.createElement('div');
+            header.className = 'order-header';
+
+            const leftInfo = document.createElement('div');
+            const title = document.createElement('div');
+            title.className = 'order-title';
+            title.textContent = `Заказ №${order.id}`;
+            const dateEl = document.createElement('div');
+            dateEl.className = 'order-date';
+            dateEl.textContent = formatDateTime(order.created_at);
+            leftInfo.appendChild(title);
+            leftInfo.appendChild(dateEl);
+
+            let isCancelled = order.status === 'Отменен';
+
+            const badge = document.createElement('span');
+            badge.className = 'order-badge';
+            if (isCancelled) {
+                badge.classList.add('is-cancelled');
+            }
+            badge.textContent = order.status;
+
+            header.appendChild(leftInfo);
+            header.appendChild(badge);
+            card.appendChild(header);
+
+            if (order.delivery_address || order.phone || order.comment) {
+                const meta = document.createElement('div');
+                meta.className = 'order-meta';
+
+                if (order.delivery_address) {
+                    const addrP = document.createElement('p');
+                    const strong = document.createElement('strong');
+                    strong.textContent = 'Адрес доставки: ';
+                    addrP.appendChild(strong);
+                    addrP.appendChild(document.createTextNode(order.delivery_address));
+                    meta.appendChild(addrP);
+                }
+                if (order.phone) {
+                    const phoneP = document.createElement('p');
+                    const strong = document.createElement('strong');
+                    strong.textContent = 'Телефон: ';
+                    phoneP.appendChild(strong);
+                    phoneP.appendChild(document.createTextNode(order.phone));
+                    meta.appendChild(phoneP);
+                }
+                if (order.comment) {
+                    const commentP = document.createElement('p');
+                    const strong = document.createElement('strong');
+                    strong.textContent = 'Комментарий: ';
+                    commentP.appendChild(strong);
+                    commentP.appendChild(document.createTextNode(order.comment));
+                    meta.appendChild(commentP);
+                }
+                card.appendChild(meta);
+            }
+
+            const ul = document.createElement('ul');
+            ul.className = 'order-items-list';
+            (order.items || []).forEach(item => {
+                const li = document.createElement('li');
+                const itemName = document.createElement('span');
+                itemName.textContent = `${item.product_name} × ${item.quantity} шт.`;
+
+                const itemPrice = document.createElement('span');
+                const lineTotal = item.price * item.quantity;
+                itemPrice.dataset.basePrice = String(lineTotal);
+                itemPrice.textContent = formatPrice(lineTotal);
+
+                li.appendChild(itemName);
+                li.appendChild(itemPrice);
+                ul.appendChild(li);
+            });
+            card.appendChild(ul);
+
+            const total = document.createElement('p');
+            total.className = 'order-total';
+            total.dataset.basePrice = String(order.total_price);
+            total.dataset.pricePrefix = 'Итого: ';
+            total.textContent = `Итого: ${formatPrice(order.total_price)}`;
+            card.appendChild(total);
+
+            const actionStatus = document.createElement('p');
+            actionStatus.className = 'order-action-status is-hidden';
+            actionStatus.setAttribute('aria-live', 'polite');
+
+            const footer = document.createElement('div');
+            footer.className = 'order-footer';
+
+            const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
+            cancelBtn.className = 'btn btn-buy account-action-btn order-cancel-btn';
+            cancelBtn.textContent = 'Отменить заказ';
+            cancelBtn.disabled = isCancelled;
+
+            const deleteBtn = document.createElement('button');
+            deleteBtn.type = 'button';
+            deleteBtn.className = 'btn btn-danger account-action-btn order-delete-btn';
+            deleteBtn.textContent = 'Удалить из истории';
+            deleteBtn.disabled = !isCancelled;
+            if (!isCancelled) {
+                deleteBtn.title = 'Сначала отмените заказ';
+            }
+
+            footer.appendChild(cancelBtn);
+            footer.appendChild(deleteBtn);
+
+            cancelBtn.addEventListener('click', async () => {
+                if (isCancelled) return;
+                cancelBtn.disabled = true;
+                actionStatus.classList.remove('is-hidden', 'is-success', 'is-error');
+                actionStatus.textContent = 'Отмена заказа...';
+
+                try {
+                    const patchResp = await fetch(`/api/orders/${order.id}`, {
+                        method: 'PATCH',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            Authorization: `Bearer ${getAuthToken()}`
+                        },
+                        body: JSON.stringify({ status: 'Отменен' })
+                    });
+
+                    if (patchResp.status === 401) {
+                        clearAuthSession();
+                        showGuestView();
+                        return;
+                    }
+
+                    const payload = await patchResp.json().catch(() => ({}));
+                    if (!patchResp.ok) {
+                        actionStatus.classList.add('is-error');
+                        actionStatus.textContent = extractApiError(payload, 'Не удалось отменить заказ.');
+                        cancelBtn.disabled = false;
+                        return;
+                    }
+
+                    isCancelled = true;
+                    badge.textContent = payload.status || 'Отменен';
+                    badge.classList.add('is-cancelled');
+                    cancelBtn.disabled = true;
+                    deleteBtn.disabled = false;
+                    deleteBtn.removeAttribute('title');
+                    actionStatus.classList.add('is-success');
+                    actionStatus.textContent = 'Заказ отменен, остаток возвращен на склад.';
+                } catch (_err) {
+                    actionStatus.classList.add('is-error');
+                    actionStatus.textContent = 'Ошибка соединения с сервером.';
+                    cancelBtn.disabled = false;
+                }
+            });
+
+            deleteBtn.addEventListener('click', async () => {
+                if (!isCancelled) return;
+                deleteBtn.disabled = true;
+                actionStatus.classList.remove('is-hidden', 'is-success', 'is-error');
+                actionStatus.textContent = 'Удаление из истории...';
+
+                try {
+                    const delResp = await fetch(`/api/orders/${order.id}`, {
+                        method: 'DELETE',
+                        headers: {
+                            Authorization: `Bearer ${getAuthToken()}`
+                        }
+                    });
+
+                    if (delResp.status === 401) {
+                        clearAuthSession();
+                        showGuestView();
+                        return;
+                    }
+
+                    if (!delResp.ok) {
+                        const payload = await delResp.json().catch(() => ({}));
+                        actionStatus.classList.add('is-error');
+                        actionStatus.textContent = extractApiError(payload, 'Не удалось удалить заказ.');
+                        deleteBtn.disabled = !isCancelled;
+                        return;
+                    }
+
+                    card.remove();
+                    ordersTotal = Math.max(0, ordersTotal - 1);
+                    ordersOffset = Math.max(0, ordersOffset - 1);
+                    if (ordersListEl.querySelectorAll('.order-card').length === 0) {
+                        if (ordersTotal > 0) {
+                            loadMyOrders({ append: false });
+                        } else {
+                            renderEmptyOrders();
+                        }
+                    } else {
+                        updateOrdersPagination();
+                    }
+                } catch (_err) {
+                    actionStatus.classList.add('is-error');
+                    actionStatus.textContent = 'Ошибка соединения с сервером.';
+                    deleteBtn.disabled = !isCancelled;
+                }
+            });
+
+            card.appendChild(actionStatus);
+            card.appendChild(footer);
+            return card;
+        }
+
+        async function loadMyOrders({ append = false } = {}) {
             if (!ordersListEl) return;
-            ordersListEl.innerHTML = '<p class="empty-catalog-msg">Загрузка истории заказов...</p>';
+
+            if (!append) {
+                ordersOffset = 0;
+                ordersTotal = 0;
+                ordersListEl.innerHTML = '<p class="empty-catalog-msg">Загрузка истории заказов...</p>';
+                if (ordersPaginationEl) ordersPaginationEl.classList.add('is-hidden');
+            }
+
+            if (ordersLoadMoreBtn) ordersLoadMoreBtn.disabled = true;
 
             try {
-                const response = await fetch('/api/orders/my', {
-                    headers: {
-                        Authorization: `Bearer ${getAuthToken()}`
+                const response = await fetch(
+                    `/api/orders/my?limit=${ORDERS_PAGE_SIZE}&offset=${ordersOffset}`,
+                    {
+                        headers: {
+                            Authorization: `Bearer ${getAuthToken()}`
+                        }
                     }
-                });
+                );
 
                 if (response.status === 401) {
                     clearAuthSession();
@@ -1105,192 +1627,49 @@ document.addEventListener('DOMContentLoaded', () => {
                     throw new Error(`HTTP ${response.status}`);
                 }
 
+                const totalHeader = parseInt(response.headers.get('X-Total-Count') || '', 10);
                 const orders = await response.json();
-                ordersListEl.innerHTML = '';
 
-                if (!Array.isArray(orders) || orders.length === 0) {
+                if (!append) {
+                    ordersListEl.innerHTML = '';
+                }
+
+                if (!Array.isArray(orders) || (orders.length === 0 && !append)) {
                     renderEmptyOrders();
                     return;
                 }
 
+                ordersTotal = !isNaN(totalHeader) ? totalHeader : ordersOffset + orders.length;
+                ordersOffset += orders.length;
+
                 orders.forEach(order => {
-                    const card = document.createElement('article');
-                    card.className = 'order-card';
-
-                    const header = document.createElement('div');
-                    header.className = 'order-header';
-
-                    const leftInfo = document.createElement('div');
-                    const title = document.createElement('div');
-                    title.className = 'order-title';
-                    title.textContent = `Заказ №${order.id}`;
-                    const dateEl = document.createElement('div');
-                    dateEl.className = 'order-date';
-                    dateEl.textContent = formatDateTime(order.created_at);
-                    leftInfo.appendChild(title);
-                    leftInfo.appendChild(dateEl);
-
-                    let isCancelled = order.status === 'Отменен';
-
-                    const badge = document.createElement('span');
-                    badge.className = 'order-badge';
-                    if (isCancelled) {
-                        badge.classList.add('is-cancelled');
-                    }
-                    badge.textContent = order.status;
-
-                    header.appendChild(leftInfo);
-                    header.appendChild(badge);
-                    card.appendChild(header);
-
-                    const ul = document.createElement('ul');
-                    ul.className = 'order-items-list';
-                    (order.items || []).forEach(item => {
-                        const li = document.createElement('li');
-                        const itemName = document.createElement('span');
-                        itemName.textContent = `${item.product_name} × ${item.quantity} шт.`;
-
-                        const itemPrice = document.createElement('span');
-                        const lineTotal = item.price * item.quantity;
-                        itemPrice.dataset.basePrice = String(lineTotal);
-                        itemPrice.textContent = formatPrice(lineTotal);
-
-                        li.appendChild(itemName);
-                        li.appendChild(itemPrice);
-                        ul.appendChild(li);
-                    });
-                    card.appendChild(ul);
-
-                    const total = document.createElement('p');
-                    total.className = 'order-total';
-                    total.dataset.basePrice = String(order.total_price);
-                    total.dataset.pricePrefix = 'Итого: ';
-                    total.textContent = `Итого: ${formatPrice(order.total_price)}`;
-                    card.appendChild(total);
-
-                    const actionStatus = document.createElement('p');
-                    actionStatus.className = 'order-action-status is-hidden';
-                    actionStatus.setAttribute('aria-live', 'polite');
-
-                    const footer = document.createElement('div');
-                    footer.className = 'order-footer';
-
-                    const cancelBtn = document.createElement('button');
-                    cancelBtn.type = 'button';
-                    cancelBtn.className = 'btn btn-buy account-action-btn order-cancel-btn';
-                    cancelBtn.textContent = 'Отменить заказ';
-                    cancelBtn.disabled = isCancelled;
-
-                    const deleteBtn = document.createElement('button');
-                    deleteBtn.type = 'button';
-                    deleteBtn.className = 'btn btn-danger account-action-btn order-delete-btn';
-                    deleteBtn.textContent = 'Удалить заказ';
-
-                    footer.appendChild(cancelBtn);
-                    footer.appendChild(deleteBtn);
-
-                    cancelBtn.addEventListener('click', async () => {
-                        if (isCancelled) return;
-                        cancelBtn.disabled = true;
-                        actionStatus.classList.remove('is-hidden', 'is-success', 'is-error');
-                        actionStatus.textContent = 'Отмена заказа...';
-
-                        try {
-                            const patchResp = await fetch(`/api/orders/${order.id}`, {
-                                method: 'PATCH',
-                                headers: {
-                                    'Content-Type': 'application/json',
-                                    Authorization: `Bearer ${getAuthToken()}`
-                                },
-                                body: JSON.stringify({ status: 'Отменен' })
-                            });
-
-                            if (patchResp.status === 401) {
-                                clearAuthSession();
-                                showGuestView();
-                                return;
-                            }
-
-                            const payload = await patchResp.json().catch(() => ({}));
-                            if (!patchResp.ok) {
-                                actionStatus.classList.add('is-error');
-                                actionStatus.textContent = extractApiError(payload, 'Не удалось отменить заказ.');
-                                cancelBtn.disabled = false;
-                                return;
-                            }
-
-                            isCancelled = true;
-                            badge.textContent = payload.status || 'Отменен';
-                            badge.classList.add('is-cancelled');
-                            cancelBtn.disabled = true;
-                            actionStatus.classList.add('is-success');
-                            actionStatus.textContent = 'Заказ отменен.';
-                        } catch (_err) {
-                            actionStatus.classList.add('is-error');
-                            actionStatus.textContent = 'Ошибка соединения с сервером.';
-                            cancelBtn.disabled = false;
-                        }
-                    });
-
-                    deleteBtn.addEventListener('click', async () => {
-                        deleteBtn.disabled = true;
-                        cancelBtn.disabled = true;
-                        actionStatus.classList.remove('is-hidden', 'is-success', 'is-error');
-                        actionStatus.textContent = 'Удаление заказа...';
-
-                        try {
-                            const delResp = await fetch(`/api/orders/${order.id}`, {
-                                method: 'DELETE',
-                                headers: {
-                                    Authorization: `Bearer ${getAuthToken()}`
-                                }
-                            });
-
-                            if (delResp.status === 401) {
-                                clearAuthSession();
-                                showGuestView();
-                                return;
-                            }
-
-                            if (!delResp.ok) {
-                                const payload = await delResp.json().catch(() => ({}));
-                                actionStatus.classList.add('is-error');
-                                actionStatus.textContent = extractApiError(payload, 'Не удалось удалить заказ.');
-                                deleteBtn.disabled = false;
-                                cancelBtn.disabled = isCancelled;
-                                return;
-                            }
-
-                            card.remove();
-                            if (ordersListEl.querySelectorAll('.order-card').length === 0) {
-                                renderEmptyOrders();
-                            }
-                        } catch (_err) {
-                            actionStatus.classList.add('is-error');
-                            actionStatus.textContent = 'Ошибка соединения с сервером.';
-                            deleteBtn.disabled = false;
-                            cancelBtn.disabled = isCancelled;
-                        }
-                    });
-
-                    card.appendChild(actionStatus);
-                    card.appendChild(footer);
-
-                    ordersListEl.appendChild(card);
+                    ordersListEl.appendChild(createOrderCard(order));
                 });
+
+                updateOrdersPagination();
             } catch (_error) {
-                ordersListEl.innerHTML = '<p class="empty-catalog-msg">Не удалось загрузить историю заказов.</p>';
+                if (!append) {
+                    ordersListEl.innerHTML = '<p class="empty-catalog-msg">Не удалось загрузить историю заказов.</p>';
+                }
+            } finally {
+                if (ordersLoadMoreBtn) ordersLoadMoreBtn.disabled = false;
             }
+        }
+
+        if (ordersLoadMoreBtn) {
+            ordersLoadMoreBtn.addEventListener('click', () => {
+                loadMyOrders({ append: true });
+            });
         }
 
         function showProfileView(_user) {
             if (loadingEl) loadingEl.classList.add('is-hidden');
             authSection.classList.add('is-hidden');
             profileSection.classList.remove('is-hidden');
-            if (accountPageTitle) accountPageTitle.textContent = 'История заказов';
-            document.title = 'История заказов - KitchenTech';
+            if (accountPageTitle) accountPageTitle.textContent = 'Личный кабинет';
+            document.title = 'Личный кабинет - KitchenTech';
 
-            loadMyOrders();
+            loadMyOrders({ append: false });
         }
 
         async function checkSession() {
@@ -1473,13 +1852,105 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
 
+        // Форма смены пароля
+        if (changePasswordForm) {
+            const currentPassInput = document.getElementById('current-password');
+            const newPassInput = document.getElementById('new-password');
+            const confirmPassInput = document.getElementById('new-password-confirm');
+            const statusBox = document.getElementById('change-password-status');
+
+            [currentPassInput, newPassInput, confirmPassInput].forEach(inp => {
+                if (!inp) return;
+                inp.addEventListener('input', () => {
+                    showFieldError(inp, `error-${inp.id}`, '');
+                    if (statusBox) statusBox.classList.add('is-hidden');
+                });
+            });
+
+            changePasswordForm.addEventListener('submit', async e => {
+                e.preventDefault();
+                let valid = true;
+
+                const curVal = currentPassInput.value;
+                const newVal = newPassInput.value;
+                const confirmVal = confirmPassInput.value;
+
+                if (!curVal) {
+                    showFieldError(currentPassInput, 'error-current-password', 'Введите текущий пароль.');
+                    valid = false;
+                } else {
+                    showFieldError(currentPassInput, 'error-current-password', '');
+                }
+
+                if (newVal.length < 6) {
+                    showFieldError(newPassInput, 'error-new-password', 'Новый пароль должен содержать минимум 6 символов.');
+                    valid = false;
+                } else if (newVal === curVal) {
+                    showFieldError(newPassInput, 'error-new-password', 'Новый пароль должен отличаться от текущего.');
+                    valid = false;
+                } else {
+                    showFieldError(newPassInput, 'error-new-password', '');
+                }
+
+                if (confirmVal !== newVal) {
+                    showFieldError(confirmPassInput, 'error-new-password-confirm', 'Пароли не совпадают.');
+                    valid = false;
+                } else {
+                    showFieldError(confirmPassInput, 'error-new-password-confirm', '');
+                }
+
+                if (!valid) {
+                    statusBox.className = 'form-status is-error';
+                    statusBox.textContent = 'Проверьте правильность заполнения полей.';
+                    return;
+                }
+
+                try {
+                    const response = await fetch('/api/auth/change-password', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            Authorization: `Bearer ${getAuthToken()}`
+                        },
+                        body: JSON.stringify({
+                            current_password: curVal,
+                            new_password: newVal
+                        })
+                    });
+
+                    if (response.status === 401) {
+                        clearAuthSession();
+                        showGuestView();
+                        return;
+                    }
+
+                    const payload = await response.json().catch(() => null);
+                    if (!response.ok) {
+                        statusBox.className = 'form-status is-error';
+                        statusBox.textContent = extractApiError(payload, 'Не удалось изменить пароль.');
+                        return;
+                    }
+
+                    if (payload && payload.access_token) {
+                        setAuthSession(payload.access_token, payload.user || getStoredUser());
+                    }
+                    changePasswordForm.reset();
+                    statusBox.className = 'form-status is-success';
+                    statusBox.textContent = payload?.detail || 'Пароль успешно изменен.';
+                } catch (_error) {
+                    statusBox.className = 'form-status is-error';
+                    statusBox.textContent = 'Ошибка соединения с сервером.';
+                }
+            });
+        }
+
         onAccountLogout = showGuestView;
 
         checkSession();
     }
 
     // =========================================================================
-    // 11. ВАЛИДАЦИЯ ФОРМ ОБРАТНОЙ СВЯЗИ (contacts.html И ГЛОБАЛЬНЫЙ FOOTER)
+    // 11. ОТПРАВКА ЗАЯВОК ОБРАТНОЙ СВЯЗИ НА СЕРВЕР (contacts.html)
     // =========================================================================
     function initFeedbackForms() {
         const forms = document.querySelectorAll('.js-feedback-form');
@@ -1488,6 +1959,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const nameInput = form.querySelector('[name="name"]');
             const emailInput = form.querySelector('[name="email"]');
             const messageInput = form.querySelector('[name="message"]');
+            const submitBtn = form.querySelector('button[type="submit"]');
             const statusBox = form.querySelector('.form-status');
 
             function setError(input, message) {
@@ -1542,7 +2014,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             });
 
-            form.addEventListener('submit', e => {
+            form.addEventListener('submit', async e => {
                 e.preventDefault();
                 if (!validateAll()) {
                     if (statusBox) {
@@ -1552,11 +2024,40 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
 
-                if (statusBox) {
-                    statusBox.className = 'form-status is-success';
-                    statusBox.textContent = 'Сообщение прошло проверку и готово к отправке!';
+                if (submitBtn) submitBtn.disabled = true;
+                try {
+                    const response = await fetch('/api/contacts', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            name: nameInput ? nameInput.value.trim() : '',
+                            email: emailInput ? emailInput.value.trim() : '',
+                            message: messageInput ? messageInput.value.trim() : ''
+                        })
+                    });
+                    const payload = await response.json().catch(() => null);
+
+                    if (!response.ok) {
+                        if (statusBox) {
+                            statusBox.className = 'form-status is-error';
+                            statusBox.textContent = extractApiError(payload, 'Не удалось отправить заявку.');
+                        }
+                        return;
+                    }
+
+                    if (statusBox) {
+                        statusBox.className = 'form-status is-success';
+                        statusBox.textContent = payload?.detail || 'Заявка успешно отправлена и сохранена.';
+                    }
+                    form.reset();
+                } catch (_error) {
+                    if (statusBox) {
+                        statusBox.className = 'form-status is-error';
+                        statusBox.textContent = 'Ошибка соединения с сервером. Попробуйте позже.';
+                    }
+                } finally {
+                    if (submitBtn) submitBtn.disabled = false;
                 }
-                form.reset();
             });
         });
     }

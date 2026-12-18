@@ -59,6 +59,27 @@
                 </tbody>
             </table>
         </div>
+        <section id="checkout-details" class="checkout-details mt-1" aria-labelledby="checkout-details-title">
+            <h2 id="checkout-details-title">Данные для оформления заказа</h2>
+            <div class="checkout-fields-grid">
+                <div class="form-field">
+                    <label for="checkout-address">Адрес доставки *</label>
+                    <input type="text" id="checkout-address" name="delivery_address" placeholder="г. Санкт-Петербург, ул. Примерная, д. 10, кв. 5" autocomplete="street-address" required>
+                    <span class="field-error" id="error-checkout-address" aria-live="polite"></span>
+                </div>
+                <div class="form-field">
+                    <label for="checkout-phone">Телефон *</label>
+                    <input type="tel" id="checkout-phone" name="phone" placeholder="+7 (999) 123-45-67" autocomplete="tel" required>
+                    <span class="field-error" id="error-checkout-phone" aria-live="polite"></span>
+                </div>
+            </div>
+            <div class="form-field mt-1">
+                <label for="checkout-comment">Комментарий к заказу (необязательно)</label>
+                <textarea id="checkout-comment" name="comment" rows="2" placeholder="Удобное время доставки, код домофона и т. д."></textarea>
+                <span class="field-error" id="error-checkout-comment" aria-live="polite"></span>
+            </div>
+        </section>
+
         <div class="total">
             <p id="cart-total" class="cart-total-text">Итоговая сумма: 0 ₽</p>
             <div class="cart-actions">

@@ -1,7 +1,8 @@
 """
 Модуль работы с базой данных SQLite для интернет-магазина KitchenTech.
-Содержит схему из 4 связанных таблиц (users, products, orders, order_items),
-автоинициализацию и наполнение каталога (15 моделей встраиваемой техники).
+Содержит схему из 6 таблиц (users, products, orders, order_items,
+revoked_tokens, contact_messages), автоинициализацию, миграции
+и наполнение каталога (15 моделей встраиваемой техники).
 Все SQL-запросы строго параметризованы (плейсхолдеры ?).
 """
 
@@ -38,7 +39,11 @@ SEED_PRODUCTS: list[dict[str, Any]] = [
         "width": 59.4,
         "height": 59.5,
         "depth": 54.8,
+        "niche_width": 56.8,
+        "niche_height": 59.5,
+        "niche_depth": 55.0,
         "niche_specs": "56-56.8 x 58.5-59.5 x 55 см",
+        "stock": 100,
         "short_type": "Электрический",
         "capacity_spec": "Объем: 71 л",
         "description": "Современный духовой шкаф с 3D-конвекцией и функцией каталитической самоочистки. Идеально подходит для стандартных кухонных гарнитуров.",
@@ -58,7 +63,11 @@ SEED_PRODUCTS: list[dict[str, Any]] = [
         "width": 56.0,
         "height": 4.6,
         "depth": 49.0,
+        "niche_width": 56.0,
+        "niche_height": 4.6,
+        "niche_depth": 49.0,
         "niche_specs": "56 x 4.6 x 49 см",
+        "stock": 100,
         "short_type": "Индукционная",
         "capacity_spec": "Мощность подключения: 7.2 кВт, 4 конфорки",
         "description": "Стеклокерамическая индукционная варочная панель с функцией Hob2Hood, таймером и сенсорным слайдером.",
@@ -78,7 +87,11 @@ SEED_PRODUCTS: list[dict[str, Any]] = [
         "width": 60.0,
         "height": 25.0,
         "depth": 28.0,
+        "niche_width": 60.0,
+        "niche_height": 25.0,
+        "niche_depth": 28.0,
         "niche_specs": "60 x 25 x 28 см",
+        "stock": 100,
         "short_type": "Полновстраиваемая",
         "capacity_spec": "Производительность: 650 м³/ч",
         "description": "Компактная вытяжка скрытого монтажа с LED-подсветкой рабочей зоны и низким уровнем шума.",
@@ -98,7 +111,11 @@ SEED_PRODUCTS: list[dict[str, Any]] = [
         "width": 60.0,
         "height": 81.5,
         "depth": 55.0,
+        "niche_width": 60.0,
+        "niche_height": 87.5,
+        "niche_depth": 55.0,
         "niche_specs": "60 x 81.5-87.5 x 55 см",
+        "stock": 100,
         "short_type": "Полноразмерная встраиваемая",
         "capacity_spec": "Вместимость: 14 комплектов посуды",
         "description": "Тихая посудомоечная машина с инверторным двигателем iQdrive, лучом на полу timeLight и защитой от протечек AquaStop.",
@@ -118,7 +135,11 @@ SEED_PRODUCTS: list[dict[str, Any]] = [
         "width": 56.0,
         "height": 38.0,
         "depth": 32.0,
+        "niche_width": 56.0,
+        "niche_height": 38.0,
+        "niche_depth": 35.0,
         "niche_specs": "56 x 38 x 35 см",
+        "stock": 100,
         "short_type": "Встраиваемая с грилем",
         "capacity_spec": "Объем: 23 л, мощность 800 Вт",
         "description": "Микроволновая печь с биокерамическим покрытием камеры, функцией быстрой разморозки и кварцевым грилем.",
@@ -138,7 +159,11 @@ SEED_PRODUCTS: list[dict[str, Any]] = [
         "width": 54.0,
         "height": 177.0,
         "depth": 55.0,
+        "niche_width": 56.0,
+        "niche_height": 177.6,
+        "niche_depth": 55.5,
         "niche_specs": "56 x 177.6 x 55.5 см",
+        "stock": 100,
         "short_type": "Двухкамерный Total No Frost",
         "capacity_spec": "Общий объем: 268 л",
         "description": "Встраиваемый холодильник с инверторным компрессором Smart Inverter, зоной свежести и равномерным охлаждением DoorCooling+.",
@@ -158,7 +183,11 @@ SEED_PRODUCTS: list[dict[str, Any]] = [
         "width": 59.5,
         "height": 59.5,
         "depth": 56.4,
+        "niche_width": 56.4,
+        "niche_height": 60.0,
+        "niche_depth": 55.0,
         "niche_specs": "56-56.4 x 59-60 x 55 см",
+        "stock": 100,
         "short_type": "Электрический с паром",
         "capacity_spec": "Объем: 77 л (BigSpace)",
         "description": "Сводчатая форма камеры HomeMade Plus обеспечивает равномерное пропекание. Оснащен функцией добавления пара ExtraSteam и очисткой AquaClean.",
@@ -178,7 +207,11 @@ SEED_PRODUCTS: list[dict[str, Any]] = [
         "width": 56.0,
         "height": 5.0,
         "depth": 49.0,
+        "niche_width": 56.0,
+        "niche_height": 5.0,
+        "niche_depth": 49.0,
         "niche_specs": "56 x 5 x 49 см",
+        "stock": 100,
         "short_type": "Электрическая Hi-Light",
         "capacity_spec": "Мощность: 6.5 кВт, 4 конфорки",
         "description": "Практичная стеклокерамическая панель с зоной расширения под утятницу, индикатором остаточного тепла и блокировкой от детей.",
@@ -198,7 +231,11 @@ SEED_PRODUCTS: list[dict[str, Any]] = [
         "width": 50.0,
         "height": 17.0,
         "depth": 28.0,
+        "niche_width": 50.0,
+        "niche_height": 17.0,
+        "niche_depth": 28.0,
         "niche_specs": "50 x 17 x 28 см",
+        "stock": 100,
         "short_type": "Телескопическая встраиваемая",
         "capacity_spec": "Производительность: 500 м³/ч",
         "description": "Компактная телескопическая вытяжка шириной 50 см для небольших кухонь. Работает в режимах отвода и рециркуляции.",
@@ -218,7 +255,11 @@ SEED_PRODUCTS: list[dict[str, Any]] = [
         "width": 45.0,
         "height": 82.0,
         "depth": 55.0,
+        "niche_width": 45.0,
+        "niche_height": 87.0,
+        "niche_depth": 55.0,
         "niche_specs": "45 x 82-87 x 55 см",
+        "stock": 100,
         "short_type": "Узкая встраиваемая",
         "capacity_spec": "Вместимость: 10 комплектов посуды",
         "description": "Узкая посудомоечная машина шириной 45 см с программой быстрой мойки Quick&Shine и регулируемой по высоте верхней корзиной.",
@@ -238,7 +279,11 @@ SEED_PRODUCTS: list[dict[str, Any]] = [
         "width": 56.0,
         "height": 38.0,
         "depth": 50.0,
+        "niche_width": 56.0,
+        "niche_height": 38.0,
+        "niche_depth": 50.0,
         "niche_specs": "56 x 38 x 50 см",
+        "stock": 100,
         "short_type": "Встраиваемая с автопрограммами",
         "capacity_spec": "Объем: 25 л, мощность 900 Вт",
         "description": "Вместительная встраиваемая микроволновая печь с камерой из нержавеющей стали, 8 автоматическими рецептами и сенсорным управлением.",
@@ -258,7 +303,11 @@ SEED_PRODUCTS: list[dict[str, Any]] = [
         "width": 56.0,
         "height": 177.0,
         "depth": 55.0,
+        "niche_width": 57.0,
+        "niche_height": 178.8,
+        "niche_depth": 55.0,
         "niche_specs": "56-57 x 177.2-178.8 x 55 см",
+        "stock": 100,
         "short_type": "Двухкамерный BioFresh + NoFrost",
         "capacity_spec": "Общий объем: 254 л",
         "description": "Премиальный встраиваемый холодильник с независимыми контурами DuoCooling, доводчиком двери SoftSystem и контейнерами BioFresh.",
@@ -278,13 +327,17 @@ SEED_PRODUCTS: list[dict[str, Any]] = [
         "width": 59.2,
         "height": 5.1,
         "depth": 52.2,
+        "niche_width": 56.0,
+        "niche_height": 5.1,
+        "niche_depth": 50.0,
         "niche_specs": "56 x 5.1 x 49-50 см",
+        "stock": 100,
         "short_type": "Индукционная Serie 6",
         "capacity_spec": "Мощность: 7.4 кВт, 17 ступеней нагрева",
         "description": "Индукционная варочная панель Bosch с функцией PowerBoost (ускорение нагрева на 50%), панелью DirectSelect и автоотключением при перегреве.",
-        "image": "images/var panel bosh 1",
+        "image": "images/var panel bosh 1.webp",
         "gallery": [
-            {"src": "images/var panel bosh 1", "alt": "Индукционная варочная панель Bosch — вид сверху"},
+            {"src": "images/var panel bosh 1.webp", "alt": "Индукционная варочная панель Bosch — вид сверху"},
             {"src": "images/var panel bosh 2.jpg", "alt": "Варочная панель Bosch — сенсорная панель управления"},
             {"src": "images/var panel bosh 3.jpg", "alt": "Варочная панель Bosch — дополнительный ракурс"},
         ],
@@ -298,7 +351,11 @@ SEED_PRODUCTS: list[dict[str, Any]] = [
         "width": 59.8,
         "height": 42.6,
         "depth": 29.0,
+        "niche_width": 60.0,
+        "niche_height": 42.6,
+        "niche_depth": 29.0,
         "niche_specs": "60 x 42.6 x 29 см",
+        "stock": 100,
         "short_type": "Телескопическая iQdrive",
         "capacity_spec": "Производительность: 728 м³/ч",
         "description": "Высокопроизводительная телескопическая вытяжка Siemens с бесщеточным мотором iQdrive, интенсивным режимом и жировыми фильтрами, пригодными для ПММ.",
@@ -318,7 +375,11 @@ SEED_PRODUCTS: list[dict[str, Any]] = [
         "width": 54.8,
         "height": 177.2,
         "depth": 54.9,
+        "niche_width": 56.0,
+        "niche_height": 178.0,
+        "niche_depth": 55.0,
         "niche_specs": "56 x 178 x 55 см",
+        "stock": 100,
         "short_type": "Двухкамерный TwinTech No Frost",
         "capacity_spec": "Общий объем: 256 л",
         "description": "Встраиваемый холодильник Electrolux с двойной системой охлаждения TwinTech No Frost, сохраняющей на 60% больше влаги в продуктах.",
@@ -333,8 +394,13 @@ SEED_PRODUCTS: list[dict[str, Any]] = [
 ]
 
 
+def _get_table_columns(conn: sqlite3.Connection, table_name: str) -> set[str]:
+    rows = conn.execute(f"PRAGMA table_info({table_name})").fetchall()
+    return {row["name"] for row in rows}
+
+
 def init_db() -> None:
-    """Создает таблицы базы данных и наполняет каталог при первом запуске."""
+    """Создает таблицы базы данных, применяет миграции и наполняет каталог при первом запуске."""
     with get_connection() as conn:
         conn.execute(
             """
@@ -343,7 +409,23 @@ def init_db() -> None:
                 username TEXT NOT NULL UNIQUE,
                 email TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
+                token_version INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            """
+        )
+
+        user_columns = _get_table_columns(conn, "users")
+        if "token_version" not in user_columns:
+            conn.execute(
+                "ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1"
+            )
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS revoked_tokens (
+                jti TEXT PRIMARY KEY,
+                expires_at TEXT NOT NULL
             );
             """
         )
@@ -359,7 +441,11 @@ def init_db() -> None:
                 width REAL NOT NULL CHECK (width > 0),
                 height REAL NOT NULL CHECK (height > 0),
                 depth REAL NOT NULL CHECK (depth > 0),
+                niche_width REAL NOT NULL CHECK (niche_width > 0),
+                niche_height REAL NOT NULL CHECK (niche_height > 0),
+                niche_depth REAL NOT NULL CHECK (niche_depth > 0),
                 niche_specs TEXT NOT NULL,
+                stock INTEGER NOT NULL DEFAULT 100 CHECK (stock >= 0),
                 short_type TEXT NOT NULL,
                 capacity_spec TEXT NOT NULL,
                 description TEXT NOT NULL,
@@ -370,6 +456,28 @@ def init_db() -> None:
             """
         )
 
+        product_columns = _get_table_columns(conn, "products")
+        niche_migrated = False
+        if "niche_width" not in product_columns:
+            conn.execute(
+                "ALTER TABLE products ADD COLUMN niche_width REAL NOT NULL DEFAULT 0"
+            )
+            niche_migrated = True
+        if "niche_height" not in product_columns:
+            conn.execute(
+                "ALTER TABLE products ADD COLUMN niche_height REAL NOT NULL DEFAULT 0"
+            )
+            niche_migrated = True
+        if "niche_depth" not in product_columns:
+            conn.execute(
+                "ALTER TABLE products ADD COLUMN niche_depth REAL NOT NULL DEFAULT 0"
+            )
+            niche_migrated = True
+        if "stock" not in product_columns:
+            conn.execute(
+                "ALTER TABLE products ADD COLUMN stock INTEGER NOT NULL DEFAULT 100"
+            )
+
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS orders (
@@ -377,6 +485,8 @@ def init_db() -> None:
                 user_id INTEGER NOT NULL,
                 total_price INTEGER NOT NULL CHECK (total_price >= 0),
                 status TEXT NOT NULL DEFAULT 'Оформлен',
+                delivery_address TEXT NOT NULL DEFAULT '',
+                phone TEXT NOT NULL DEFAULT '',
                 comment TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL DEFAULT (datetime('now')),
                 FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
@@ -384,13 +494,18 @@ def init_db() -> None:
             """
         )
 
-        order_columns = {
-            row["name"]
-            for row in conn.execute("PRAGMA table_info(orders)").fetchall()
-        }
+        order_columns = _get_table_columns(conn, "orders")
         if "comment" not in order_columns:
             conn.execute(
                 "ALTER TABLE orders ADD COLUMN comment TEXT NOT NULL DEFAULT ''"
+            )
+        if "delivery_address" not in order_columns:
+            conn.execute(
+                "ALTER TABLE orders ADD COLUMN delivery_address TEXT NOT NULL DEFAULT ''"
+            )
+        if "phone" not in order_columns:
+            conn.execute(
+                "ALTER TABLE orders ADD COLUMN phone TEXT NOT NULL DEFAULT ''"
             )
 
         conn.execute(
@@ -408,6 +523,18 @@ def init_db() -> None:
             """
         )
 
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS contact_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                email TEXT NOT NULL,
+                message TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            """
+        )
+
         row = conn.execute("SELECT COUNT(*) AS cnt FROM products").fetchone()
         if row["cnt"] == 0:
             for item in SEED_PRODUCTS:
@@ -415,10 +542,11 @@ def init_db() -> None:
                     """
                     INSERT INTO products (
                         name, category, brand, price,
-                        width, height, depth, niche_specs,
-                        short_type, capacity_spec, description,
+                        width, height, depth,
+                        niche_width, niche_height, niche_depth, niche_specs,
+                        stock, short_type, capacity_spec, description,
                         image, gallery, is_popular
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         item["name"],
@@ -428,7 +556,11 @@ def init_db() -> None:
                         item["width"],
                         item["height"],
                         item["depth"],
+                        item["niche_width"],
+                        item["niche_height"],
+                        item["niche_depth"],
                         item["niche_specs"],
+                        item["stock"],
                         item["short_type"],
                         item["capacity_spec"],
                         item["description"],
@@ -437,6 +569,30 @@ def init_db() -> None:
                         item["is_popular"],
                     ),
                 )
+        else:
+            # Миграция существующей БД: заполнение числовых полей ниши и пути к .webp
+            seed_by_name = {item["name"]: item for item in SEED_PRODUCTS}
+            existing_products = conn.execute(
+                "SELECT id, name, width, height, depth, niche_width, niche_height, niche_depth, image, gallery FROM products"
+            ).fetchall()
+            for prod in existing_products:
+                seed_item = seed_by_name.get(prod["name"])
+                if niche_migrated or prod["niche_width"] <= 0 or prod["niche_height"] <= 0 or prod["niche_depth"] <= 0:
+                    nw = seed_item["niche_width"] if seed_item else prod["width"]
+                    nh = seed_item["niche_height"] if seed_item else prod["height"]
+                    nd = seed_item["niche_depth"] if seed_item else prod["depth"]
+                    conn.execute(
+                        "UPDATE products SET niche_width = ?, niche_height = ?, niche_depth = ? WHERE id = ?",
+                        (nw, nh, nd, prod["id"]),
+                    )
+                if prod["image"] == "images/var panel bosh 1":
+                    updated_gallery = prod["gallery"].replace(
+                        '"images/var panel bosh 1"', '"images/var panel bosh 1.webp"'
+                    )
+                    conn.execute(
+                        "UPDATE products SET image = ?, gallery = ? WHERE id = ?",
+                        ("images/var panel bosh 1.webp", updated_gallery, prod["id"]),
+                    )
 
         demo_username = (os.getenv("DEMO_USERNAME") or "").strip()
         demo_email = (os.getenv("DEMO_EMAIL") or "").strip().lower()
@@ -479,8 +635,12 @@ def format_product_row(row: sqlite3.Row) -> dict[str, Any]:
         "width": width,
         "height": height,
         "depth": depth,
+        "niche_width": row["niche_width"],
+        "niche_height": row["niche_height"],
+        "niche_depth": row["niche_depth"],
         "specs": f"{width:g} x {height:g} x {depth:g} см",
         "niche_specs": row["niche_specs"],
+        "stock": row["stock"],
         "short_type": row["short_type"],
         "capacity_spec": row["capacity_spec"],
         "description": row["description"],
