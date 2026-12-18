@@ -1305,6 +1305,12 @@ th, td { /* ячейки таблицы*/
     color: #b00020;
 }
 
+.account-security-section {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+}
+
 .security-hint {
     font-size: 0.9rem;
     color: #444444;
