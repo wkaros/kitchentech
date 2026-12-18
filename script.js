@@ -78,6 +78,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function initNavProfileMenu() {
         const navLogoutBtn = document.getElementById('nav-logout-btn');
+        document.querySelectorAll('.nav-profile-dropdown a.nav-profile-item').forEach(link => {
+            link.addEventListener('click', () => {
+                if (document.activeElement instanceof HTMLElement) {
+                    document.activeElement.blur();
+                }
+            });
+        });
         if (!navLogoutBtn) return;
 
         navLogoutBtn.addEventListener('click', async () => {
@@ -129,7 +136,13 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!payload) return fallbackMessage;
         if (typeof payload.detail === 'string') return payload.detail;
         if (Array.isArray(payload.detail) && payload.detail.length > 0) {
-            return payload.detail.map(err => err.msg || String(err)).join(' ');
+            return payload.detail
+                .map(err => {
+                    const msg = (err && err.msg) ? String(err.msg) : String(err);
+                    if (msg === 'Field required') return 'Заполните обязательное поле.';
+                    return msg.replace(/^Value error,\s*/i, '');
+                })
+                .join(' ');
         }
         return fallbackMessage;
     }
@@ -1662,15 +1675,34 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
 
+        const ordersTabSection = document.getElementById('orders-tab-section');
+        const passwordTabSection = document.getElementById('password-tab-section');
+
+        function applyProfileTab() {
+            if (profileSection.classList.contains('is-hidden')) return;
+            const isPasswordTab = window.location.hash === '#password';
+            if (ordersTabSection) ordersTabSection.classList.toggle('is-hidden', isPasswordTab);
+            if (passwordTabSection) passwordTabSection.classList.toggle('is-hidden', !isPasswordTab);
+
+            if (isPasswordTab) {
+                if (accountPageTitle) accountPageTitle.textContent = 'Смена пароля';
+                document.title = 'Смена пароля - KitchenTech';
+            } else {
+                if (accountPageTitle) accountPageTitle.textContent = 'История заказов';
+                document.title = 'История заказов - KitchenTech';
+            }
+        }
+
         function showProfileView(_user) {
             if (loadingEl) loadingEl.classList.add('is-hidden');
             authSection.classList.add('is-hidden');
             profileSection.classList.remove('is-hidden');
-            if (accountPageTitle) accountPageTitle.textContent = 'Личный кабинет';
-            document.title = 'Личный кабинет - KitchenTech';
 
+            applyProfileTab();
             loadMyOrders({ append: false });
         }
+
+        window.addEventListener('hashchange', applyProfileTab);
 
         async function checkSession() {
             const token = getAuthToken();

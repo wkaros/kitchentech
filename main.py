@@ -15,8 +15,9 @@ import uuid
 import bcrypt
 import jwt
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Query, Response, status
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
@@ -58,6 +59,77 @@ app = FastAPI(
     version="3.1.0",
     lifespan=lifespan,
 )
+
+
+FIELD_LABELS_RU: dict[str, str] = {
+    "username": "Логин",
+    "email": "Email",
+    "password": "Пароль",
+    "login": "Логин или Email",
+    "current_password": "Текущий пароль",
+    "new_password": "Новый пароль",
+    "items": "Товары в заказе",
+    "product_id": "Товар",
+    "quantity": "Количество",
+    "delivery_address": "Адрес доставки",
+    "phone": "Телефон",
+    "comment": "Комментарий",
+    "status": "Статус заказа",
+    "name": "Имя",
+    "message": "Сообщение",
+}
+
+
+def _translate_validation_error(err: dict[str, Any]) -> str:
+    loc = [part for part in err.get("loc", ()) if part not in ("body", "query", "path")]
+    field_key = str(loc[-1]) if loc else ""
+    field_label = FIELD_LABELS_RU.get(field_key, field_key)
+    err_type = err.get("type", "")
+    ctx = err.get("ctx") or {}
+    raw_msg = str(err.get("msg", ""))
+
+    if err_type == "missing":
+        msg = "обязательное поле."
+    elif err_type == "string_too_short":
+        min_len = ctx.get("min_length")
+        msg = f"минимум {min_len} символов." if min_len else "слишком короткое значение."
+    elif err_type == "string_too_long":
+        max_len = ctx.get("max_length")
+        msg = f"максимум {max_len} символов." if max_len else "слишком длинное значение."
+    elif err_type == "too_short":
+        msg = "необходимо указать хотя бы один элемент."
+    elif err_type == "greater_than":
+        gt = ctx.get("gt")
+        msg = f"значение должно быть больше {gt}."
+    elif err_type == "less_than_equal":
+        le = ctx.get("le")
+        msg = f"значение не должно превышать {le}."
+    elif err_type == "int_parsing":
+        msg = "должно быть целым числом."
+    elif err_type == "value_error":
+        msg = raw_msg.removeprefix("Value error, ").strip()
+    else:
+        msg = raw_msg.removeprefix("Value error, ").strip() or "некорректное значение."
+
+    if field_label:
+        return f"{field_label}: {msg}"
+    return msg
+
+
+@app.exception_handler(RequestValidationError)
+async def russian_validation_exception_handler(
+    _request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    messages: list[str] = []
+    for err in exc.errors():
+        translated = _translate_validation_error(err)
+        if translated not in messages:
+            messages.append(translated)
+    detail = " ".join(messages) if messages else "Проверьте правильность заполнения полей."
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        content={"detail": detail},
+    )
 
 
 # =============================================================================
